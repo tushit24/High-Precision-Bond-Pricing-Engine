@@ -8,6 +8,8 @@ from bondforge.conventions.day_count import (
     day_count_fraction,
     get_day_count,
     register_day_count,
+    thirty_360_us,
+    thirty_e_360,
 )
 
 __all__ = [
@@ -18,4 +20,6 @@ __all__ = [
     "day_count_fraction",
     "get_day_count",
     "register_day_count",
+    "thirty_360_us",
+    "thirty_e_360",
 ]
