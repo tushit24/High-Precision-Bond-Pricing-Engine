@@ -117,22 +117,22 @@ def test_schedule_continuity_and_principal_conservation(ts: TermSheet) -> None:
     assert sched[-1].accrual_end == ts.maturity_date
 
     cal = get_calendar(ts.calendar)
-    for i, period in enumerate(sched):
-        assert period.accrual_start < period.accrual_end
-        assert period.principal_repayment >= Decimal("0")
-        assert period.outstanding_principal >= Decimal("0")
-        assert period.outstanding_principal >= period.principal_repayment
-        if ts.business_day_convention != "unadjusted":
-            assert cal.is_business_day(period.payment_date)
-        if i + 1 < len(sched):
-            nxt = sched[i + 1]
-            assert period.accrual_end == nxt.accrual_start
-            assert period.payment_date <= nxt.payment_date
-            assert period.outstanding_principal - period.principal_repayment == (
-                nxt.outstanding_principal
-            )
-
     with localcontext(BONDFORGE_CONTEXT):
+        for i, period in enumerate(sched):
+            assert period.accrual_start < period.accrual_end
+            assert period.principal_repayment >= Decimal("0")
+            assert period.outstanding_principal >= Decimal("0")
+            assert period.outstanding_principal >= period.principal_repayment
+            if ts.business_day_convention != "unadjusted":
+                assert cal.is_business_day(period.payment_date)
+            if i + 1 < len(sched):
+                nxt = sched[i + 1]
+                assert period.accrual_end == nxt.accrual_start
+                assert period.payment_date <= nxt.payment_date
+                assert period.outstanding_principal - period.principal_repayment == (
+                    nxt.outstanding_principal
+                )
+
         assert sum(p.principal_repayment for p in sched) == ts.face_value
         assert sched[-1].outstanding_principal - sched[-1].principal_repayment == Decimal("0")
 
@@ -150,10 +150,10 @@ def test_accrued_interest_sign_and_boundary_properties(
     for i, period in enumerate(sched):
         is_coupon_end = period.accrual_end == period.ref_end
         if is_coupon_end and i + 1 < len(sched):
-            nxt_cycle_end = sched[i + 1].ref_end
+            nxt_end = sched[i + 1].accrual_end
             in_next_ex = (
                 ts.ex_coupon_days > 0
-                and (nxt_cycle_end - period.accrual_end).days <= ts.ex_coupon_days
+                and (nxt_end - period.accrual_end).days <= ts.ex_coupon_days
             )
             if not in_next_ex:
                 assert accrued_interest(ts, period.accrual_end, schedule=sched) == Decimal("0")

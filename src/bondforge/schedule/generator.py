@@ -128,7 +128,11 @@ def _split_bounds_on_events(
             continue
         cursor = a_start
         for pt in interior:
-            pay_anchor = pt if pt in amort_dates else a_end
+            pay_anchor = (
+                pt
+                if pt in amort_dates
+                else next((d for d in interior if d >= pt and d in amort_dates), a_end)
+            )
             result.append((cursor, pt, pay_anchor, r_start, r_end, is_stub))
             cursor = pt
         result.append((cursor, a_end, a_end, r_start, r_end, is_stub))
@@ -224,5 +228,6 @@ def generate_schedule(term_sheet: TermSheet) -> list[CouponPeriod]:
                 is_stub=is_stub,
             )
         )
-        remaining -= repayment
+        with localcontext(BONDFORGE_CONTEXT):
+            remaining -= repayment
     return periods
