@@ -5,9 +5,10 @@ from __future__ import annotations
 import calendar
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 from bondforge.conventions.business_day import adjust_date
+from bondforge.decimal_ctx import BONDFORGE_CONTEXT
 from bondforge.models import TermSheet
 
 
@@ -109,27 +110,107 @@ def _build_regular_and_stub_bounds(
     return bounds
 
 
+def _split_bounds_on_events(
+    bounds: list[tuple[date, date, date, date, bool]],
+    amort_dates: set[date],
+    step_dates: set[date],
+) -> list[tuple[date, date, date, date, date, bool]]:
+    """Split period bounds on interior amortization or step-up dates.
+
+    Returns (accrual_start, accrual_end, pay_anchor, ref_start, ref_end, is_stub).
+    """
+    split_points = sorted(amort_dates | step_dates)
+    result: list[tuple[date, date, date, date, date, bool]] = []
+    for a_start, a_end, r_start, r_end, is_stub in bounds:
+        interior = [d for d in split_points if a_start < d < a_end]
+        if not interior:
+            result.append((a_start, a_end, a_end, r_start, r_end, is_stub))
+            continue
+        cursor = a_start
+        for pt in interior:
+            pay_anchor = pt if pt in amort_dates else a_end
+            result.append((cursor, pt, pay_anchor, r_start, r_end, is_stub))
+            cursor = pt
+        result.append((cursor, a_end, a_end, r_start, r_end, is_stub))
+    return result
+
+
+def _rate_for_period(
+    accrual_start: date,
+    base_rate: Decimal,
+    step_up_schedule: tuple[tuple[date, Decimal], ...] | None,
+) -> Decimal:
+    """Return the active annual coupon rate on accrual_start."""
+    active = base_rate
+    if step_up_schedule is not None:
+        for step_date, new_rate in step_up_schedule:
+            if step_date <= accrual_start:
+                active = new_rate
+    return active
+
+
+def _repayment_for_end(
+    accrual_end: date,
+    is_final: bool,
+    remaining: Decimal,
+    term_sheet: TermSheet,
+    amort_map: dict[date, Decimal] | None,
+    last_amort_date: date | None,
+) -> Decimal:
+    """Compute principal repayment at accrual_end while preserving exact face sum."""
+    if amort_map is None:
+        return remaining if is_final else Decimal("0")
+    if accrual_end not in amort_map:
+        return Decimal("0")
+    if accrual_end == last_amort_date:
+        return remaining
+    with localcontext(BONDFORGE_CONTEXT):
+        return term_sheet.face_value * amort_map[accrual_end]
+
+
+def _extract_event_schedules(
+    term_sheet: TermSheet,
+) -> tuple[dict[date, Decimal] | None, date | None, set[date]]:
+    """Extract amortization lookup, final amortization date, and step-up date set."""
+    if term_sheet.amortization_schedule is None:
+        amort_map = None
+        last_amort_date = None
+    else:
+        amort_map = dict(term_sheet.amortization_schedule)
+        last_amort_date = term_sheet.amortization_schedule[-1][0]
+    step_dates = (
+        {d for d, _ in term_sheet.step_up_schedule}
+        if term_sheet.step_up_schedule is not None
+        else set()
+    )
+    return amort_map, last_amort_date, step_dates
+
+
 def generate_schedule(term_sheet: TermSheet) -> list[CouponPeriod]:
     """Generate the bond cash-flow schedule backward from maturity_date.
 
     Formula / Rules:
-        - Zero-coupon (frequency == 0): single period [issue_date, maturity_date].
+        - Zero-coupon (frequency == 0): single period [issue_date, maturity_date]
+          unless split by an amortization schedule.
         - Coupon bonds: step backward from maturity_date by 12 // frequency months
           preserving EOM when eom=True and maturity_date is month-end.
-        - Supports short and long first stubs via explicit first_coupon_date or
-          implicit short stub when issue_date does not align with backward steps.
-        - Payment dates are adjusted via business_day_convention and calendar.
+        - Supports short and long first stubs, amortization schedules (summing
+          exactly to face_value), step-up coupons, and adjusted payment dates.
     """
-    bounds = _build_regular_and_stub_bounds(term_sheet)
+    raw_bounds = _build_regular_and_stub_bounds(term_sheet)
+    amort_map, last_amort_date, step_dates = _extract_event_schedules(term_sheet)
+    bounds = _split_bounds_on_events(
+        raw_bounds, set(amort_map) if amort_map is not None else set(), step_dates
+    )
     periods: list[CouponPeriod] = []
+    remaining = term_sheet.face_value
     last_idx = len(bounds) - 1
-    for idx, (a_start, a_end, r_start, r_end, is_stub) in enumerate(bounds):
-        pay_date = adjust_date(
-            a_end,
-            term_sheet.business_day_convention,
-            term_sheet.calendar,
+    for idx, (a_start, a_end, p_anchor, r_start, r_end, is_stub) in enumerate(bounds):
+        pay_date = adjust_date(p_anchor, term_sheet.business_day_convention, term_sheet.calendar)
+        rate = _rate_for_period(a_start, term_sheet.coupon_rate, term_sheet.step_up_schedule)
+        repayment = _repayment_for_end(
+            a_end, idx == last_idx, remaining, term_sheet, amort_map, last_amort_date
         )
-        repayment = term_sheet.face_value if idx == last_idx else Decimal("0")
         periods.append(
             CouponPeriod(
                 accrual_start=a_start,
@@ -137,10 +218,11 @@ def generate_schedule(term_sheet: TermSheet) -> list[CouponPeriod]:
                 payment_date=pay_date,
                 ref_start=r_start,
                 ref_end=r_end,
-                coupon_rate=term_sheet.coupon_rate,
+                coupon_rate=rate,
                 principal_repayment=repayment,
-                outstanding_principal=term_sheet.face_value,
+                outstanding_principal=remaining,
                 is_stub=is_stub,
             )
         )
+        remaining -= repayment
     return periods

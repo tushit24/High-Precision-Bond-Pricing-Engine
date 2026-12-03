@@ -135,3 +135,62 @@ def test_holiday_adjusted_payment_dates() -> None:
     assert sched[1].payment_date == date(2026, 2, 16)
     # 2026-08-15 is Saturday -> Monday 2026-08-17
     assert sched[2].payment_date == date(2026, 8, 17)
+
+
+def test_amortizing_schedule_exact_face_sum() -> None:
+    """Amortization repayments reduce outstanding principal and sum exactly to face."""
+    third = Decimal("1") / Decimal("3")
+    ts = _make_ts(
+        face_value=Decimal("1000"),
+        frequency=1,
+        issue_date=date(2025, 1, 15),
+        maturity_date=date(2028, 1, 15),
+        amortization_schedule=[
+            (date(2026, 1, 15), third),
+            (date(2027, 1, 15), third),
+            (date(2028, 1, 15), third),
+        ],
+    )
+    sched = generate_schedule(ts)
+    assert len(sched) == 3
+    assert sched[0].outstanding_principal == Decimal("1000")
+    assert sched[1].outstanding_principal < Decimal("1000")
+    assert sum(p.principal_repayment for p in sched) == Decimal("1000")
+    assert sched[-1].outstanding_principal == sched[-1].principal_repayment
+
+
+def test_step_up_and_mid_period_events() -> None:
+    """Step-up changes coupon rates on effective date; mid-period split keeps pay date."""
+    ts = _make_ts(
+        frequency=1,
+        coupon_rate=Decimal("0.04"),
+        issue_date=date(2025, 1, 15),
+        maturity_date=date(2028, 1, 15),
+        step_up_schedule=[
+            (date(2026, 1, 15), Decimal("0.05")),
+            (date(2027, 7, 15), Decimal("0.07")),
+        ],
+        amortization_schedule=[
+            (date(2026, 7, 15), Decimal("0.25")),
+            (date(2028, 1, 15), Decimal("0.75")),
+        ],
+    )
+    sched = generate_schedule(ts)
+    # Year 1: [2025-01-15, 2026-01-15] rate 0.04, outstanding 1000
+    assert sched[0].coupon_rate == Decimal("0.04")
+    assert sched[0].principal_repayment == Decimal("0")
+    # Year 2 split at 2026-07-15 (amort): rate 0.05, repayment 250 on 2026-07-15
+    assert sched[1].accrual_end == date(2026, 7, 15)
+    assert sched[1].payment_date == date(2026, 7, 15)
+    assert sched[1].coupon_rate == Decimal("0.05")
+    assert sched[1].principal_repayment == Decimal("250")
+    # Post-amort: outstanding 750
+    assert sched[2].outstanding_principal == Decimal("750")
+    # Year 3 split at 2027-07-15 (step-up only): keeps coupon payment_date 2028-01-15
+    assert sched[3].accrual_end == date(2027, 7, 15)
+    assert sched[3].payment_date == date(2028, 1, 15)
+    assert sched[3].coupon_rate == Decimal("0.05")
+    assert sched[4].accrual_start == date(2027, 7, 15)
+    assert sched[4].coupon_rate == Decimal("0.07")
+    assert sched[4].principal_repayment == Decimal("750")
+    assert sum(p.principal_repayment for p in sched) == Decimal("1000")
