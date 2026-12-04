@@ -55,11 +55,12 @@ def validate_settlement_date(term_sheet: TermSheet, settlement_date: date) -> No
 def _group_coupon_cycles(
     periods: Sequence[CouponPeriod],
 ) -> list[list[CouponPeriod]]:
-    """Group sub-periods sharing a cash-flow payment date without intermediate principal."""
+    """Group interior sub-periods sharing a cash-flow payment date without crossing coupons."""
     cycles: list[list[CouponPeriod]] = []
     for period in periods:
         if (
             cycles
+            and cycles[-1][-1].accrual_end < cycles[-1][-1].ref_end
             and cycles[-1][-1].payment_date == period.payment_date
             and cycles[-1][-1].principal_repayment == _ZERO
         ):

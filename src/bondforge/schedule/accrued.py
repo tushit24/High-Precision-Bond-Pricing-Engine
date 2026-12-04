@@ -19,24 +19,28 @@ def settlement_date_from_trade(trade_date: date, term_sheet: TermSheet) -> date:
     return cal.add_business_days(trade_date, term_sheet.settlement_lag_days)
 
 
+def _same_coupon_cycle(prev: CouponPeriod, nxt: CouponPeriod) -> bool:
+    """Return True when prev and nxt are interior splits of one coupon cycle."""
+    return (
+        prev.accrual_end < prev.ref_end
+        and prev.payment_date == nxt.payment_date
+        and prev.principal_repayment == Decimal("0")
+    )
+
+
 def _coupon_cycle_slice(
     schedule: Sequence[CouponPeriod],
     active_idx: int,
 ) -> list[CouponPeriod]:
     """Return contiguous sub-periods belonging to the same coupon cycle."""
-    target = schedule[active_idx]
     start_idx = active_idx
-    while (
-        start_idx > 0
-        and schedule[start_idx - 1].payment_date == target.payment_date
-        and schedule[start_idx - 1].principal_repayment == Decimal("0")
+    while start_idx > 0 and _same_coupon_cycle(
+        schedule[start_idx - 1], schedule[start_idx]
     ):
         start_idx -= 1
     end_idx = active_idx
-    while (
-        end_idx + 1 < len(schedule)
-        and schedule[end_idx].principal_repayment == Decimal("0")
-        and schedule[end_idx + 1].payment_date == target.payment_date
+    while end_idx + 1 < len(schedule) and _same_coupon_cycle(
+        schedule[end_idx], schedule[end_idx + 1]
     ):
         end_idx += 1
     return list(schedule[start_idx : end_idx + 1])
