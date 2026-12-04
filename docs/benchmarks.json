@@ -1,0 +1,64 @@
+{
+  "batch_throughput": [
+    {
+      "checksum_clean_sum": 1051575.6952,
+      "cold_e2e_seconds": 0.256248,
+      "peak_memory_mb": 6.25,
+      "reference_seconds": 1.401217,
+      "reprice_bonds_per_sec": 743826.2,
+      "reprice_seconds": 0.001344,
+      "size": 1000,
+      "speedup_reprice": 1042.3,
+      "speedup_warm_e2e": 282.6,
+      "warm_e2e_bonds_per_sec": 201649.5,
+      "warm_e2e_seconds": 0.004959
+    },
+    {
+      "checksum_clean_sum": 102493624.7308,
+      "cold_e2e_seconds": 1.275343,
+      "peak_memory_mb": 172.99,
+      "reprice_bonds_per_sec": 701008.6,
+      "reprice_seconds": 0.142652,
+      "size": 100000,
+      "warm_e2e_bonds_per_sec": 204759.6,
+      "warm_e2e_seconds": 0.488378
+    },
+    {
+      "checksum_clean_sum": 1024936247.3076,
+      "cold_e2e_seconds": 10.749541,
+      "peak_memory_mb": 221.07,
+      "reprice_bonds_per_sec": 726946.5,
+      "reprice_seconds": 1.375617,
+      "size": 1000000,
+      "warm_e2e_bonds_per_sec": 204639.8,
+      "warm_e2e_seconds": 4.886634
+    }
+  ],
+  "environment": {
+    "cpu": "AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD",
+    "cpu_count": 12,
+    "machine": "AMD64",
+    "numpy_version": "2.3.0",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python_version": "3.13.13",
+    "seed": 20261204
+  },
+  "mode": "full",
+  "single_bond_latency": {
+    "fast_cached_batch1": {
+      "p50_us": 68.8,
+      "p95_us": 117.83,
+      "p99_us": 149.01
+    },
+    "fast_prepared_reprice": {
+      "p50_us": 38.4,
+      "p95_us": 46.41,
+      "p99_us": 67.82
+    },
+    "reference_decimal": {
+      "p50_us": 877.95,
+      "p95_us": 5351.1,
+      "p99_us": 5547.26
+    }
+  }
+}
