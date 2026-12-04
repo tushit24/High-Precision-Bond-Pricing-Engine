@@ -174,6 +174,25 @@ def test_amortization_quantization_error_bounds(ts: TermSheet) -> None:
 
 
 @settings(max_examples=80)
+@example(
+    ts=TermSheet(
+        face_value=Decimal("100"),
+        coupon_rate=Decimal("0.0001"),
+        frequency=1,
+        day_count="ACT/360",
+        issue_date=date(2021, 2, 20),
+        first_coupon_date=date(2021, 3, 13),
+        maturity_date=date(2021, 4, 22),
+        business_day_convention="following",
+        calendar="weekend",
+        eom=False,
+        amortization_schedule=[
+            (date(2021, 3, 14), Decimal("0.5")),
+            (date(2021, 4, 22), Decimal("0.5")),
+        ],
+    ),
+    settle_frac=0.5,
+)
 @given(ts=term_sheets(allow_zero=False), settle_frac=st.floats(min_value=0.01, max_value=0.99))
 def test_accrued_interest_sign_and_boundary_properties(
     ts: TermSheet,
