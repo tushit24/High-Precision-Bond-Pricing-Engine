@@ -117,3 +117,125 @@ class YieldResponse(BaseModel):
     dirty_price: str
     accrued_interest: str
     risk: RiskOutput
+
+
+class BatchItem(BaseModel):
+    """Single item in a vectorized batch pricing request."""
+
+    model_config = _STRICT
+    term_sheet: TermSheet
+    settlement_date: date
+    ytm: float
+    compounding_frequency: int | None = None
+
+
+class BatchRequest(BaseModel):
+    """Request payload for POST /batch."""
+
+    model_config = _STRICT
+    items: list[BatchItem] = Field(..., min_length=1)
+
+
+class BatchResultItem(BaseModel):
+    """Single bond pricing result from the fast vectorized engine."""
+
+    model_config = _STRICT
+    clean_price: float
+    dirty_price: float
+    accrued_interest: float
+    clean_pct: float
+    dirty_pct: float
+
+
+class BatchResponse(BaseModel):
+    """Response payload for POST /batch."""
+
+    model_config = _STRICT
+    count: int
+    results: list[BatchResultItem]
+
+
+class ScheduleRequest(BaseModel):
+    """Request payload for POST /schedule."""
+
+    model_config = _STRICT
+    term_sheet: TermSheet
+    settlement_date: date | None = None
+
+
+class SchedulePeriodOutput(BaseModel):
+    """Single period cash-flow row in a generated bond schedule."""
+
+    model_config = _STRICT
+    accrual_start: date
+    accrual_end: date
+    payment_date: date
+    coupon_rate: str
+    coupon_amount: str
+    principal_repayment: str
+    total_cash_flow: str
+    outstanding_principal: str
+    is_stub: bool
+
+
+class ScheduleResponse(BaseModel):
+    """Response payload for POST /schedule."""
+
+    model_config = _STRICT
+    periods: list[SchedulePeriodOutput]
+    total_principal: str
+    accrued_interest: str | None = None
+
+
+class ElasticityRequest(BaseModel):
+    """Request payload for POST /elasticity (analytical price-yield or demand)."""
+
+    model_config = _STRICT
+    term_sheet: TermSheet | None = None
+    settlement_date: date | None = None
+    ytm: Decimal | None = None
+    compounding_frequency: int | None = None
+    prices: list[float] | None = None
+    quantities: list[float] | None = None
+    n_boot: int = Field(default=1000, ge=20, le=10000)
+    seed: int = 42
+    price_bounds: tuple[float, float] | None = None
+
+    @model_validator(mode="after")
+    def _check_mode(self) -> ElasticityRequest:
+        has_bond = (
+            self.term_sheet is not None
+            and self.settlement_date is not None
+            and self.ytm is not None
+        )
+        has_any_bond = any(
+            v is not None for v in (self.term_sheet, self.settlement_date, self.ytm)
+        )
+        has_demand = self.prices is not None and self.quantities is not None
+        has_any_demand = self.prices is not None or self.quantities is not None
+        if has_bond and not has_any_demand:
+            return self
+        if has_demand and not has_any_bond:
+            return self
+        raise ValueError(
+            "Provide either (term_sheet, settlement_date, ytm) OR (prices, quantities)."
+        )
+
+
+class ElasticityResponse(BaseModel):
+    """Response payload for POST /elasticity."""
+
+    model_config = _STRICT
+    mode: Literal["price_yield", "demand"]
+    elasticity: str
+    modified_duration: str | None = None
+    dirty_price: str | None = None
+    ytm: str | None = None
+    intercept: float | None = None
+    ci_low: float | None = None
+    ci_high: float | None = None
+    r_squared: float | None = None
+    classification: Literal["elastic", "inelastic", "unit_elastic"] | None = None
+    revenue_maximizing_price: float | None = None
+    max_predicted_revenue: float | None = None
+    n_observations: int | None = None
