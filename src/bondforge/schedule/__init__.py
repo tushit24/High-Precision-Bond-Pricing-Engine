@@ -5,9 +5,14 @@ from bondforge.schedule.accrued import (
     is_ex_coupon,
     settlement_date_from_trade,
 )
-from bondforge.schedule.generator import CouponPeriod, generate_schedule
+from bondforge.schedule.generator import (
+    PRINCIPAL_QUANTUM,
+    CouponPeriod,
+    generate_schedule,
+)
 
 __all__ = [
+    "PRINCIPAL_QUANTUM",
     "CouponPeriod",
     "accrued_interest",
     "generate_schedule",

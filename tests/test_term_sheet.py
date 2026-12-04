@@ -78,11 +78,20 @@ def test_valid_amortizing_and_step_up_bond() -> None:
     assert ts.step_up_schedule[1][1] == Decimal("0.07")
 
 
-@pytest.mark.parametrize("bad_face", [0, -100, "NaN", "Infinity", True, "not-a-num"])
+@pytest.mark.parametrize(
+    "bad_face",
+    [0, -100, "NaN", "Infinity", True, "not-a-num", Decimal("1e22")],
+)
 def test_invalid_face_value_rejected(bad_face: object) -> None:
-    """Non-positive, non-finite, boolean, or unparseable face_value is rejected."""
+    """Non-positive, non-finite, boolean, unparseable, or >22-int-digit face is rejected."""
     with pytest.raises(ValidationError):
         TermSheet(**_base_kwargs(face_value=bad_face))
+
+
+def test_max_22_integer_digits_face_value_accepted() -> None:
+    """face_value with 22 integer digits is accepted cleanly."""
+    ts = TermSheet(**_base_kwargs(face_value=Decimal("9" * 22)))
+    assert ts.face_value == Decimal("9" * 22)
 
 
 @pytest.mark.parametrize("bad_rate", [-0.01, "NaN", "-Infinity", False])

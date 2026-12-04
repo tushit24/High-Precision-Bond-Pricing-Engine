@@ -1,15 +1,24 @@
-"""Backward bond cash-flow schedule generation with stubs and EOM handling."""
+"""Backward bond cash-flow schedule generation with stubs and EOM handling.
+
+Contractual principal cash amounts are quantized on the fixed PRINCIPAL_QUANTUM
+grid (1e-10) with a final remainder plug so sums equal face_value exactly within
+the 34-digit Decimal context.
+"""
 
 from __future__ import annotations
 
 import calendar
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, localcontext
+from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 
 from bondforge.conventions.business_day import adjust_date
 from bondforge.decimal_ctx import BONDFORGE_CONTEXT
 from bondforge.models import TermSheet
+
+# Contractual cash amounts live on a fixed 1e-10 grid so amortized principal sums
+# equal face_value exactly inside the 34-digit Decimal context (<= 22 int + 10 frac).
+PRINCIPAL_QUANTUM = Decimal("1e-10")
 
 
 @dataclass(frozen=True)
@@ -161,7 +170,7 @@ def _repayment_for_end(
     amort_map: dict[date, Decimal] | None,
     last_amort_date: date | None,
 ) -> Decimal:
-    """Compute principal repayment at accrual_end while preserving exact face sum."""
+    """Compute quantized principal repayment at accrual_end with a final remainder plug."""
     if amort_map is None:
         return remaining if is_final else Decimal("0")
     if accrual_end not in amort_map:
@@ -169,7 +178,9 @@ def _repayment_for_end(
     if accrual_end == last_amort_date:
         return remaining
     with localcontext(BONDFORGE_CONTEXT):
-        return term_sheet.face_value * amort_map[accrual_end]
+        return (term_sheet.face_value * amort_map[accrual_end]).quantize(
+            PRINCIPAL_QUANTUM, rounding=ROUND_HALF_EVEN
+        )
 
 
 def _extract_event_schedules(

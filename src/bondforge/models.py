@@ -18,6 +18,7 @@ from pydantic import (
 CouponFrequency = Literal[0, 1, 2, 4, 12]
 
 _AMORT_SUM_TOL = Decimal("1e-12")
+_MAX_FACE_EXCLUSIVE = Decimal("1e22")
 _ONE = Decimal("1")
 _ZERO = Decimal("0")
 
@@ -190,6 +191,8 @@ class TermSheet(BaseModel):
         dec = _coerce_finite_decimal(value)
         if dec <= _ZERO:
             raise ValueError("face_value must be strictly positive.")
+        if dec >= _MAX_FACE_EXCLUSIVE:
+            raise ValueError("face_value must have at most 22 integer digits.")
         return dec
 
     @field_validator("coupon_rate", mode="before")

@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 from bondforge import TermSheet
 from bondforge.conventions import day_count_fraction, get_calendar
 from bondforge.decimal_ctx import BONDFORGE_CONTEXT
-from bondforge.schedule import accrued_interest, generate_schedule
+from bondforge.schedule import PRINCIPAL_QUANTUM, accrued_interest, generate_schedule
 
 _DAY_COUNTS = ("ACT/360", "ACT/365F", "30/360 US", "30E/360", "ACT/ACT ISDA", "ACT/ACT ICMA")
 _BDCS = ("unadjusted", "following", "modified_following", "preceding")
@@ -153,6 +153,24 @@ def test_schedule_continuity_and_principal_conservation(ts: TermSheet) -> None:
 
         assert sum(p.principal_repayment for p in sched) == ts.face_value
         assert sched[-1].outstanding_principal - sched[-1].principal_repayment == Decimal("0")
+
+
+@settings(max_examples=120)
+@given(ts=term_sheets())
+def test_amortization_quantization_error_bounds(ts: TermSheet) -> None:
+    """Non-final repayments stay within Q/2 of exact; final plug stays within n*Q/2."""
+    if ts.amortization_schedule is None:
+        return
+    sched = generate_schedule(ts)
+    repay_by_date = {p.accrual_end: p.principal_repayment for p in sched}
+    n = len(ts.amortization_schedule)
+    half_q = PRINCIPAL_QUANTUM / Decimal("2")
+    with localcontext(BONDFORGE_CONTEXT):
+        for idx, (amort_date, frac) in enumerate(ts.amortization_schedule):
+            actual = repay_by_date.get(amort_date, Decimal("0"))
+            target = ts.face_value * frac
+            bound = n * half_q if idx == n - 1 else half_q
+            assert abs(actual - target) <= bound
 
 
 @settings(max_examples=80)
