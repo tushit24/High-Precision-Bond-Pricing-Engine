@@ -157,6 +157,18 @@ def _resolve_target_dirty(
     return target
 
 
+def _parse_guess(
+    initial_guess: Decimal | float | int | str | None,
+    default_rate: Decimal,
+) -> Decimal:
+    """Convert optional initial_guess to Decimal, falling back to coupon_rate."""
+    if initial_guess is None:
+        return default_rate
+    if isinstance(initial_guess, float):
+        return Decimal(str(initial_guess))
+    return Decimal(initial_guess)
+
+
 def yield_from_price(
     term_sheet: TermSheet,
     settlement_date: date,
@@ -169,17 +181,10 @@ def yield_from_price(
     schedule: Sequence[CouponPeriod] | None = None,
     compounding_frequency: int | None = None,
 ) -> Decimal:
-    """Solve annual street-convention YTM from clean or dirty price in Decimal(34).
-
-    Uses guaranteed domain-aware bracket expansion followed by safeguarded
-    Newton-bisection (RTSAFE) to tolerance 1e-12; raises ConvergenceError if
-    non-convergent or unsolvable.
-    """
+    """Solve annual street-convention YTM from clean or dirty price in Decimal(34)."""
     validate_settlement_date(term_sheet, settlement_date)
-    if tol <= _ZERO:
-        raise ValueError("tol must be strictly positive.")
-    if max_iter <= 0:
-        raise ValueError("max_iter must be strictly positive.")
+    if tol <= _ZERO or max_iter <= 0:
+        raise ValueError("tol and max_iter must be strictly positive.")
     periods = list(schedule) if schedule is not None else generate_schedule(term_sheet)
     with localcontext(BONDFORGE_CONTEXT):
         flows, eff_freq = build_remaining_flows(
@@ -196,20 +201,10 @@ def yield_from_price(
         if use_simple and flows[0].period_exponent == _ZERO:
             raise ConvergenceError("Zero remaining period exponent has no yield sensitivity.")
         y_asym = (
-            -Decimal(eff_freq) / flows[0].period_exponent
-            if use_simple
-            else -Decimal(eff_freq)
+            -Decimal(eff_freq) / flows[0].period_exponent if use_simple else -Decimal(eff_freq)
         )
         lo, hi = _find_bracket(flows, eff_freq, use_simple, target_dirty, y_asym)
-        guess = (
-            term_sheet.coupon_rate
-            if initial_guess is None
-            else (
-                Decimal(str(initial_guess))
-                if isinstance(initial_guess, float)
-                else Decimal(initial_guess)
-            )
-        )
+        guess = _parse_guess(initial_guess, term_sheet.coupon_rate)
         return _rtsafe_solve(
             flows, eff_freq, use_simple, target_dirty, lo, hi, guess, tol, max_iter
         )

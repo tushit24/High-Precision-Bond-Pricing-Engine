@@ -195,6 +195,25 @@ def build_remaining_flows(
         return _build_remaining_flows_coupon(term_sheet, settlement_date, cycles), eff_freq
 
 
+def _discount_flows(
+    flows: Sequence[DiscountedFlow],
+    eff_freq: int,
+    use_simple: bool,
+    y_dec: Decimal,
+) -> Decimal:
+    """Sum discounted cash flows at annual yield y_dec."""
+    per_rate = y_dec / Decimal(eff_freq)
+    if _ONE + per_rate <= _ZERO:
+        raise ValueError(f"Yield {y_dec} makes 1 + y/f <= 0 (domain error).")
+    if use_simple:
+        denom = _ONE + flows[0].period_exponent * per_rate
+        if denom <= _ZERO:
+            raise ValueError(f"Yield {y_dec} makes simple discount factor <= 0.")
+        return flows[0].amount / denom
+    base = _ONE + per_rate
+    return sum((fl.amount / (base ** fl.period_exponent) for fl in flows), _ZERO)
+
+
 def price_from_yield(
     term_sheet: TermSheet,
     settlement_date: date,
@@ -205,46 +224,25 @@ def price_from_yield(
     """Price a bond from yield-to-maturity under the street convention in Decimal(34).
 
     Formula:
-        Let y be annual YTM and f be compounding frequency (bond frequency, or 2 for
-        zero-coupon). For remaining cash flows CF_i at period exponent tau_i = w + i:
-        - Standard multi-period (or zero-coupon):
-            Dirty = sum_i CF_i / (1 + y / f) ** tau_i
-        - Final partial coupon period (frequency > 0, 1 flow remaining, 0 <= w <= 1):
-            Dirty = CF_0 / (1 + w * (y / f))
-        - Clean = Dirty - AccruedInterest
+        Dirty = sum_i CF_i / (1 + y / f) ** tau_i  (or CF_0 / (1 + w*y/f) in final period)
+        Clean = Dirty - AccruedInterest
     """
     validate_settlement_date(term_sheet, settlement_date)
     y_dec = Decimal(str(ytm)) if isinstance(ytm, float) else Decimal(ytm)
     if not y_dec.is_finite():
         raise ValueError("ytm must be finite.")
-    periods = list(schedule) if schedule is not None else generate_schedule(term_sheet)
     if settlement_date == term_sheet.maturity_date:
         return BondPrice(_ZERO, _ZERO, _ZERO, _ZERO, _ZERO)
+    periods = list(schedule) if schedule is not None else generate_schedule(term_sheet)
     with localcontext(BONDFORGE_CONTEXT):
         flows, eff_freq = build_remaining_flows(
             term_sheet, settlement_date, periods, compounding_frequency
         )
-        per_rate = y_dec / Decimal(eff_freq)
-        if _ONE + per_rate <= _ZERO:
-            raise ValueError(f"Yield {y_dec} makes 1 + y/f <= 0 (domain error).")
         use_simple = (
             term_sheet.frequency > 0 and len(flows) == 1 and flows[0].period_exponent <= _ONE
         )
-        if use_simple:
-            denom = _ONE + flows[0].period_exponent * per_rate
-            if denom <= _ZERO:
-                raise ValueError(f"Yield {y_dec} makes simple discount factor <= 0.")
-            dirty = flows[0].amount / denom
-        else:
-            base = _ONE + per_rate
-            dirty = sum((fl.amount / (base ** fl.period_exponent) for fl in flows), _ZERO)
+        dirty = _discount_flows(flows, eff_freq, use_simple, y_dec)
         accrued = accrued_interest(term_sheet, settlement_date, schedule=periods)
         clean = dirty - accrued
         scale = _HUNDRED / term_sheet.face_value
-        return BondPrice(
-            clean_price=clean,
-            dirty_price=dirty,
-            accrued_interest=accrued,
-            clean_pct=clean * scale,
-            dirty_pct=dirty * scale,
-        )
+        return BondPrice(clean, dirty, accrued, clean * scale, dirty * scale)
