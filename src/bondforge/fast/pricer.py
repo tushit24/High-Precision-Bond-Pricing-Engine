@@ -181,6 +181,9 @@ def price_prepared_batch(
     )
 
 
+_BATCH_CHUNK_SIZE = 50_000
+
+
 def price_batch_from_yield(
     term_sheets: Sequence[TermSheet],
     settlement_dates: Sequence[date] | date,
@@ -189,5 +192,26 @@ def price_batch_from_yield(
     compounding_frequencies: Sequence[int | None] | int | None = None,
 ) -> BatchBondPrices:
     """Price a batch of bonds from YTM using cached schedules and vectorized NumPy."""
-    prepared = prepare_batch(term_sheets, settlement_dates, compounding_frequencies)
-    return price_prepared_batch(prepared, ytms)
+    n = len(term_sheets)
+    if n <= _BATCH_CHUNK_SIZE:
+        prepared = prepare_batch(term_sheets, settlement_dates, compounding_frequencies)
+        return price_prepared_batch(prepared, ytms)
+    dates = _normalize_settlements(settlement_dates, n)
+    comp_freqs = _normalize_compounding(compounding_frequencies, n)
+    y_arr = np.asarray(ytms, dtype=np.float64)
+    if y_arr.ndim != 1 or y_arr.shape[0] != n:
+        raise ValueError(f"ytms must be 1D of length {n}, got shape {y_arr.shape}.")
+    parts: list[BatchBondPrices] = []
+    for start in range(0, n, _BATCH_CHUNK_SIZE):
+        end = min(start + _BATCH_CHUNK_SIZE, n)
+        prep = prepare_batch(
+            term_sheets[start:end], dates[start:end], comp_freqs[start:end]
+        )
+        parts.append(price_prepared_batch(prep, y_arr[start:end]))
+    return BatchBondPrices(
+        clean_price=np.concatenate([p.clean_price for p in parts]),
+        dirty_price=np.concatenate([p.dirty_price for p in parts]),
+        accrued_interest=np.concatenate([p.accrued_interest for p in parts]),
+        clean_pct=np.concatenate([p.clean_pct for p in parts]),
+        dirty_pct=np.concatenate([p.dirty_pct for p in parts]),
+    )
