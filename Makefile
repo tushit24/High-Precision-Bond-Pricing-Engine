@@ -14,7 +14,7 @@ test:
 	pytest -q
 
 bench:
-	PYTHONPATH=src $(PYTHON) -m bondforge.cli bench
+	PYTHONPATH=src $(PYTHON) bench/run_bench.py --mode full
 
 lint:
-	ruff check src tests
+	ruff check src tests bench

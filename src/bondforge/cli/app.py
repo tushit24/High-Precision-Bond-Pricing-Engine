@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 import time
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -176,39 +176,84 @@ def _cmd_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_sample_portfolio() -> list[tuple[str, TermSheet, date, Decimal]]:
+    """Load sample portfolio from data/sample_portfolio.json."""
+    sample_path = Path(__file__).resolve().parents[3] / "data" / "sample_portfolio.json"
+    raw = json.loads(sample_path.read_text(encoding="utf-8"))
+    items: list[tuple[str, TermSheet, date, Decimal]] = []
+    for entry in raw:
+        items.append(
+            (
+                str(entry["name"]),
+                TermSheet.model_validate(entry["term_sheet"]),
+                date.fromisoformat(str(entry["settlement_date"])),
+                Decimal(str(entry["ytm"])),
+            )
+        )
+    return items
+
+
+def _run_e2e_checks(
+    portfolio: list[tuple[str, TermSheet, date, Decimal]],
+) -> tuple[list[dict[str, str]], bool, float]:
+    """Run sample pricing, core invariants, and fast-vs-reference parity checks."""
+    sampled: list[dict[str, str]] = []
+    all_ok = True
+    max_parity_err = 0.0
+    sheets = [item[1] for item in portfolio]
+    settles = [item[2] for item in portfolio]
+    ytms_f = [float(item[3]) for item in portfolio]
+    fast = price_batch_from_yield(sheets, settles, ytms_f)
+
+    for idx, (name, ts, settle, ytm) in enumerate(portfolio):
+        sched = generate_schedule(ts)
+        bp = price_from_yield(ts, settle, ytm, schedule=sched)
+        solved_y = yield_from_price(ts, settle, bp.clean_price, schedule=sched)
+        risk = risk_metrics_from_yield(ts, settle, ytm, schedule=sched)
+        bp_up = price_from_yield(ts, settle, ytm + Decimal("0.01"), schedule=sched)
+        parity_err = abs(float(bp.clean_price) - float(fast.clean_price[idx]))
+        max_parity_err = max(max_parity_err, parity_err)
+        principal_ok = sum((p.principal_repayment for p in sched), Decimal("0")) == ts.face_value
+        round_trip_ok = abs(solved_y - ytm) < Decimal("1e-11")
+        monotone_ok = bp.dirty_price > bp_up.dirty_price
+        all_ok = all_ok and principal_ok and round_trip_ok and monotone_ok and parity_err < 1e-9
+        sampled.append(
+            {
+                "name": name,
+                "clean_price": str(round(bp.clean_price, 6)),
+                "dirty_price": str(round(bp.dirty_price, 6)),
+                "accrued": str(round(bp.accrued_interest, 6)),
+                "modified_duration": str(round(risk.modified_duration, 4)),
+                "dv01": str(round(risk.dv01, 6)),
+            }
+        )
+    return sampled, all_ok, max_parity_err
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
-    """Handle `bondforge run` end-to-end sample verification and benchmark."""
+    """Handle `bondforge run` end-to-end sample pricing, checks, and reduced benchmark."""
     del args
-    ts = TermSheet(
-        face_value=Decimal("1000"),
-        coupon_rate=Decimal("0.065"),
-        frequency=2,
-        day_count="ACT/ACT ICMA",
-        issue_date=date(2024, 1, 15),
-        maturity_date=date(2029, 1, 15),
-        business_day_convention="following",
-        calendar="INDIA",
-    )
-    settle = date(2025, 4, 15)
-    bp = price_from_yield(ts, settle, Decimal("0.06"))
-    solved_y = yield_from_price(ts, settle, bp.clean_price)
-    fast = price_batch_from_yield([ts], settle, [0.06])
-    parity_err = abs(float(bp.clean_price) - float(fast.clean_price[0]))
-    round_trip_err = abs(solved_y - Decimal("0.06"))
-    sched = generate_schedule(ts)
-    principal_ok = sum((p.principal_repayment for p in sched), Decimal("0")) == ts.face_value
-    bench = _run_benchmark(10_000)
+    t_start = time.perf_counter()
+    portfolio = _load_sample_portfolio()
+    sampled, checks_ok, max_parity_err = _run_e2e_checks(portfolio)
+    repo_root = Path(__file__).resolve().parents[3]
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+    from bench.run_bench import run_benchmark_suite
+
+    bench_report = run_benchmark_suite(mode="quick", write_docs=False)
+    elapsed = round(time.perf_counter() - t_start, 3)
     summary = {
-        "sample_clean_price": str(bp.clean_price),
-        "sample_dirty_price": str(bp.dirty_price),
-        "round_trip_yield_error": str(round_trip_err),
-        "fast_vs_ref_error": parity_err,
-        "principal_conserved": principal_ok,
-        "benchmark": bench,
-        "settlement_next_day": (settle + timedelta(days=1)).isoformat(),
+        "status": "PASS" if checks_ok else "FAIL",
+        "elapsed_seconds": elapsed,
+        "sample_pricing": sampled,
+        "invariants_passed": checks_ok,
+        "max_fast_vs_ref_error": max_parity_err,
+        "benchmark_mode": bench_report["mode"],
+        "batch_throughput": bench_report["batch_throughput"],
     }
     print(json.dumps(summary, indent=2, sort_keys=True))
-    return 0 if principal_ok and parity_err < 1e-9 and round_trip_err < Decimal("1e-11") else 1
+    return 0 if checks_ok else 1
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:

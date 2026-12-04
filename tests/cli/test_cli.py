@@ -71,8 +71,13 @@ def test_cli_price_yield_schedule_and_bench(
     assert bench_out["count"] == 200
 
     assert main(["run"]) == 0
-    run_out = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
-    assert run_out["principal_conserved"] is True
+    raw_out = capsys.readouterr().out  # type: ignore[attr-defined]
+    json_start = raw_out.rfind("\n{")
+    run_out = json.loads(raw_out[json_start:] if json_start != -1 else raw_out)
+    assert run_out["status"] == "PASS"
+    assert run_out["invariants_passed"] is True
+    assert run_out["benchmark_mode"] == "quick"
+    assert len(run_out["sample_pricing"]) == 3
 
 
 def test_python_m_bondforge_subprocess_and_error_exit(tmp_path: Path) -> None:
