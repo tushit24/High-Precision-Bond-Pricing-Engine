@@ -121,12 +121,12 @@ def _optimize_revenue(
     """Maximize revenue R(P) = P * exp(alpha) * P^beta over [low_p, high_p]."""
     if low_p <= 0.0 or high_p < low_p:
         raise ValueError("price_bounds must satisfy 0 < low_p <= high_p.")
-    if beta > -1.0:
-        opt_p = high_p
-    elif beta < -1.0:
-        opt_p = low_p
-    else:
+    if abs(beta + 1.0) <= 1e-9:
         opt_p = float(np.sqrt(low_p * high_p))
+    elif beta > -1.0:
+        opt_p = high_p
+    else:
+        opt_p = low_p
     rev = opt_p * float(np.exp(alpha + beta * np.log(opt_p)))
     return opt_p, rev
 
