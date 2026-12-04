@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal, localcontext
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from bondforge.api.schemas import (
     BatchRequest,
@@ -284,6 +285,14 @@ def _handle_elasticity(req: ElasticityRequest) -> ElasticityResponse:
     )
 
 
+_STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
+
+
+def _handle_ui() -> HTMLResponse:
+    """Serve the offline single-page BondForge UI."""
+    return HTMLResponse(content=_STATIC_INDEX.read_text(encoding="utf-8"))
+
+
 def _handle_health() -> HealthResponse:
     """Return service liveness metadata."""
     return HealthResponse(status="ok", service="bondforge", version="0.1.0")
@@ -293,6 +302,7 @@ def create_app() -> FastAPI:
     """Construct and configure the BondForge FastAPI application."""
     app = FastAPI(title="BondForge", version="0.1.0")
     _register_exception_handlers(app)
+    app.add_api_route("/", _handle_ui, methods=["GET"], response_class=HTMLResponse)
     app.add_api_route("/health", _handle_health, methods=["GET"], response_model=HealthResponse)
     app.add_api_route("/price", _handle_price, methods=["POST"], response_model=PriceResponse)
     app.add_api_route("/yield", _handle_yield, methods=["POST"], response_model=YieldResponse)

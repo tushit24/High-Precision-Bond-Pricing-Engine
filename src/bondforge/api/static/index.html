@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BondForge — Deterministic Bond Pricing Engine</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --good: #34d399;
+      --warn: #fbbf24;
+      --bad: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+    h1, h2 { margin: 0 0 12px; font-weight: 600; }
+    h1 { font-size: 1.5rem; color: var(--accent); }
+    h2 { font-size: 1.05rem; color: var(--text); border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    .container { max-width: 1320px; margin: 0 auto; display: grid; gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: 380px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+    }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .full { grid-column: 1 / -1; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; color: var(--muted); }
+    input, select, textarea, button {
+      font: inherit;
+      color: var(--text);
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-size: 0.88rem;
+    }
+    input[type="checkbox"] { width: 16px; height: 16px; }
+    .check-row { flex-direction: row; align-items: center; gap: 8px; padding-top: 18px; }
+    button {
+      background: #0284c7;
+      border-color: #0369a1;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { background: #0369a1; }
+    .btn-row { display: flex; gap: 8px; margin-top: 8px; }
+    .btn-secondary { background: #334155; border-color: #475569; }
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .metric {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+    }
+    .metric .k { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; }
+    .metric .v { font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+    .error-box {
+      background: rgba(248, 113, 113, 0.12);
+      border: 1px solid var(--bad);
+      color: #fecaca;
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+      display: none;
+      font-size: 0.86rem;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.83rem; font-variant-numeric: tabular-nums; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right; }
+    th:first-child, td:first-child, th:nth-child(2), td:nth-child(2), th:nth-child(3), td:nth-child(3) {
+      text-align: left;
+    }
+    th { color: var(--muted); font-weight: 600; background: #162033; position: sticky; top: 0; }
+    .table-wrap { max-height: 360px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+    .badge { padding: 1px 6px; border-radius: 4px; font-size: 0.72rem; background: #334155; }
+    .badge-stub { background: rgba(251, 191, 36, 0.2); color: var(--warn); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header style="display:flex;justify-content:space-between;align-items:baseline;">
+      <h1>BondForge</h1>
+      <span style="color:var(--muted);font-size:0.85rem;">Deterministic Decimal(34) + Vectorized NumPy Engine</span>
+    </header>
+
+    <div id="error-box" class="error-box"></div>
+
+    <div class="grid-2">
+      <section class="card">
+        <h2>Term Sheet</h2>
+        <form id="bond-form" class="form-grid">
+          <label>Face Value <input id="face_value" type="text" value="1000" /></label>
+          <label>Coupon Rate <input id="coupon_rate" type="text" value="0.065" /></label>
+          <label>Frequency
+            <select id="frequency">
+              <option value="2" selected>2 (Semiannual)</option>
+              <option value="1">1 (Annual)</option>
+              <option value="4">4 (Quarterly)</option>
+              <option value="12">12 (Monthly)</option>
+              <option value="0">0 (Zero-Coupon)</option>
+            </select>
+          </label>
+          <label>Day Count
+            <select id="day_count">
+              <option value="ACT/ACT ICMA" selected>ACT/ACT ICMA</option>
+              <option value="ACT/ACT ISDA">ACT/ACT ISDA</option>
+              <option value="30/360 US">30/360 US</option>
+              <option value="30E/360">30E/360</option>
+              <option value="ACT/365F">ACT/365F</option>
+              <option value="ACT/360">ACT/360</option>
+            </select>
+          </label>
+          <label>Issue Date <input id="issue_date" type="date" value="2024-01-15" /></label>
+          <label>Maturity Date <input id="maturity_date" type="date" value="2029-01-15" /></label>
+          <label>First Coupon (opt) <input id="first_coupon_date" type="date" /></label>
+          <label>Settlement Date <input id="settlement_date" type="date" value="2025-04-15" /></label>
+          <label>Business Day Conv
+            <select id="business_day_convention">
+              <option value="following" selected>Following</option>
+              <option value="modified_following">Modified Following</option>
+              <option value="preceding">Preceding</option>
+              <option value="unadjusted">Unadjusted</option>
+            </select>
+          </label>
+          <label>Calendar
+            <select id="calendar">
+              <option value="INDIA" selected>INDIA</option>
+              <option value="weekend">Weekend</option>
+              <option value="none">None</option>
+            </select>
+          </label>
+          <label>Ex-Coupon Days <input id="ex_coupon_days" type="number" min="0" value="0" /></label>
+          <label class="check-row"><input id="eom" type="checkbox" /> End-of-Month (EOM)</label>
+          <label>YTM (for /price) <input id="ytm" type="text" value="0.06" /></label>
+          <label>Clean Price (for /yield) <input id="target_clean" type="text" placeholder="Optional" /></label>
+          <div class="full btn-row">
+            <button type="submit" id="btn-price">Price &amp; Schedule</button>
+            <button type="button" id="btn-solve-ytm" class="btn-secondary">Solve YTM</button>
+          </div>
+        </form>
+      </section>
+
+      <div style="display:grid;gap:16px;">
+        <section class="card">
+          <h2>Valuation &amp; Risk Analytics</h2>
+          <div id="metrics-grid" class="metrics-grid">
+            <div class="metric"><div class="k">Clean Price</div><div class="v" id="m-clean">-</div></div>
+            <div class="metric"><div class="k">Dirty Price</div><div class="v" id="m-dirty">-</div></div>
+            <div class="metric"><div class="k">Accrued Interest</div><div class="v" id="m-accrued">-</div></div>
+            <div class="metric"><div class="k">Clean % Par</div><div class="v" id="m-clean-pct">-</div></div>
+            <div class="metric"><div class="k">YTM</div><div class="v" id="m-ytm">-</div></div>
+            <div class="metric"><div class="k">Macaulay Dur</div><div class="v" id="m-mac">-</div></div>
+            <div class="metric"><div class="k">Modified Dur</div><div class="v" id="m-mod">-</div></div>
+            <div class="metric"><div class="k">Convexity</div><div class="v" id="m-conv">-</div></div>
+            <div class="metric"><div class="k">DV01</div><div class="v" id="m-dv01">-</div></div>
+            <div class="metric"><div class="k">P-Y Elasticity</div><div class="v" id="m-elast">-</div></div>
+          </div>
+
+          <h2>Cash-Flow Schedule</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Accrual Start</th>
+                  <th>Accrual End</th>
+                  <th>Payment Date</th>
+                  <th>Rate</th>
+                  <th>Coupon</th>
+                  <th>Principal</th>
+                  <th>Total CF</th>
+                  <th>Outstanding</th>
+                  <th>Stub</th>
+                </tr>
+              </thead>
+              <tbody id="schedule-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const fmt = (val, dp = 6) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? n.toFixed(dp) : String(val);
+    };
+
+    function showError(msg) {
+      const box = $("error-box");
+      if (!msg) { box.style.display = "none"; box.textContent = ""; return; }
+      box.style.display = "block";
+      box.textContent = msg;
+    }
+
+    function readTermSheet() {
+      const freq = Number($("frequency").value);
+      const ts = {
+        face_value: $("face_value").value.trim(),
+        coupon_rate: freq === 0 ? "0" : $("coupon_rate").value.trim(),
+        frequency: freq,
+        day_count: $("day_count").value,
+        issue_date: $("issue_date").value,
+        maturity_date: $("maturity_date").value,
+        business_day_convention: $("business_day_convention").value,
+        calendar: $("calendar").value,
+        eom: $("eom").checked,
+        ex_coupon_days: Number($("ex_coupon_days").value || 0),
+        settlement_lag_days: 0
+      };
+      const firstCpn = $("first_coupon_date").value;
+      if (firstCpn) ts.first_coupon_date = firstCpn;
+      return ts;
+    }
+
+    function renderMetrics(data, ytmVal) {
+      $("m-clean").textContent = fmt(data.clean_price, 6);
+      $("m-dirty").textContent = fmt(data.dirty_price, 6);
+      $("m-accrued").textContent = fmt(data.accrued_interest, 6);
+      if (data.clean_pct !== undefined) $("m-clean-pct").textContent = fmt(data.clean_pct, 4) + "%";
+      $("m-ytm").textContent = fmt(Number(ytmVal) * 100, 4) + "%";
+      if (data.risk) {
+        $("m-mac").textContent = fmt(data.risk.macaulay_duration, 4);
+        $("m-mod").textContent = fmt(data.risk.modified_duration, 4);
+        $("m-conv").textContent = fmt(data.risk.convexity, 4);
+        $("m-dv01").textContent = fmt(data.risk.dv01, 6);
+        $("m-elast").textContent = fmt(data.risk.price_yield_elasticity, 6);
+      }
+    }
+
+    function renderSchedule(periods) {
+      const tbody = $("schedule-body");
+      tbody.innerHTML = "";
+      for (const p of periods) {
+        const tr = document.createElement("tr");
+        const stubHtml = p.is_stub
+          ? '<span class="badge badge-stub">stub</span>'
+          : '<span class="badge">reg</span>';
+        tr.innerHTML =
+          `<td>${p.accrual_start}</td>` +
+          `<td>${p.accrual_end}</td>` +
+          `<td>${p.payment_date}</td>` +
+          `<td>${fmt(Number(p.coupon_rate) * 100, 3)}%</td>` +
+          `<td>${fmt(p.coupon_amount, 4)}</td>` +
+          `<td>${fmt(p.principal_repayment, 4)}</td>` +
+          `<td>${fmt(p.total_cash_flow, 4)}</td>` +
+          `<td>${fmt(p.outstanding_principal, 2)}</td>` +
+          `<td>${stubHtml}</td>`;
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function postJson(url, payload) {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const json = await resp.json();
+      if (!resp.ok) {
+        const err = json.error || {};
+        throw new Error(err.message || `Request failed (${resp.status})`);
+      }
+      return json;
+    }
+
+    async function runPriceAndSchedule() {
+      showError(null);
+      const ts = readTermSheet();
+      const settlement_date = $("settlement_date").value;
+      const ytm = $("ytm").value.trim();
+      try {
+        const [priceData, schedData] = await Promise.all([
+          postJson("/price", { term_sheet: ts, settlement_date, ytm }),
+          postJson("/schedule", { term_sheet: ts, settlement_date })
+        ]);
+        renderMetrics(priceData, ytm);
+        renderSchedule(schedData.periods);
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    async function runSolveYield() {
+      showError(null);
+      const ts = readTermSheet();
+      const settlement_date = $("settlement_date").value;
+      const clean_price = $("target_clean").value.trim();
+      if (!clean_price) { showError("Enter a target Clean Price to solve YTM."); return; }
+      try {
+        const data = await postJson("/yield", { term_sheet: ts, settlement_date, clean_price });
+        $("ytm").value = Number(data.ytm).toFixed(8);
+        const face = Number(ts.face_value);
+        data.clean_pct = (Number(data.clean_price) * 100) / face;
+        renderMetrics(data, data.ytm);
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    $("bond-form").addEventListener("submit", (e) => { e.preventDefault(); runPriceAndSchedule(); });
+    $("btn-solve-ytm").addEventListener("click", runSolveYield);
+    window.addEventListener("DOMContentLoaded", runPriceAndSchedule);
+  </script>
+</body>
+</html>

@@ -32,6 +32,19 @@ def _sample_term_sheet(**overrides: object) -> dict[str, object]:
     return payload
 
 
+def test_ui_homepage_served_offline() -> None:
+    """GET / serves the offline single-page HTML UI without external CDN links."""
+    client = TestClient(create_app())
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers["content-type"]
+    assert "BondForge" in resp.text
+    assert 'id="bond-form"' in resp.text
+    assert 'id="schedule-body"' in resp.text
+    assert "http://" not in resp.text
+    assert "https://" not in resp.text
+
+
 def test_health_endpoint() -> None:
     """GET /health returns service status metadata."""
     client = TestClient(create_app())
