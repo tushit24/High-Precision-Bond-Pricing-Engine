@@ -47,3 +47,13 @@ Mandatory log of bugs caught in earlier code during development and testing.
 - **Fix**: Added `zero_coupon_year_fraction` in `src/bondforge/reference/pricer.py` using quasi-coupon reference periods at `eff_freq`, skipped `day_count_fraction` in `_cycle_coupon_amount` when `coupon_rate == 0`, and aligned `src/bondforge/fast/cache.py` (`b315e12`).
 - **Guarding Test**: `test_fast_vs_reference_parity_100k_bonds` and `test_fast_vs_reference_end_to_end_distinct_bonds` in `tests/fast/test_parity_100k.py`.
 
+---
+
+## 2026-12-04 — Phase 4: Unit-Elastic Threshold Mismatch in Revenue Optimizer
+
+- **Symptom**: `test_unit_elastic_and_custom_price_bounds_and_determinism` failed with `revenue_maximizing_price == 160.0` instead of `120.0` (geometric mean) when `beta = -0.9999999999999986` was classified as `"unit_elastic"`.
+- **Root Cause**: `_classify_elasticity` in `src/bondforge/elasticity/demand.py` used a `1e-9` tolerance around `|beta| == 1.0`, whereas `_optimize_revenue` tested `beta > -1.0` with exact float inequality, causing 1-ULP floating-point noise above `-1.0` to take the inelastic branch (`high_p`).
+- **Fix**: Aligned `_optimize_revenue` in `src/bondforge/elasticity/demand.py` to treat `abs(beta + 1.0) <= 1e-9` as unit elastic (`9cc2eeb`).
+- **Guarding Test**: `test_unit_elastic_and_custom_price_bounds_and_determinism` in `tests/elasticity/test_demand_elasticity.py`.
+
+
