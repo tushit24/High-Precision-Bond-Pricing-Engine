@@ -9,10 +9,8 @@ from datetime import date
 import numpy as np
 from numpy.typing import NDArray
 
+from bondforge.fast.cache import get_cached_encoded_row
 from bondforge.models import TermSheet
-from bondforge.reference.pricer import build_remaining_flows, validate_settlement_date
-from bondforge.schedule.accrued import accrued_interest
-from bondforge.schedule.generator import CouponPeriod, generate_schedule
 
 FloatArray = NDArray[np.float64]
 
@@ -75,29 +73,10 @@ def _normalize_compounding(
     return freqs
 
 
-def _encode_single_bond(
-    term_sheet: TermSheet,
-    settlement_date: date,
-    comp_freq: int | None,
-    periods: Sequence[CouponPeriod] | None = None,
-) -> tuple[list[float], list[float], float, int, bool, bool]:
-    """Extract float64 cash-flow vector, exponents, accrued, and flags for one bond."""
-    validate_settlement_date(term_sheet, settlement_date)
-    if settlement_date == term_sheet.maturity_date:
-        default_f = 2 if term_sheet.frequency == 0 else term_sheet.frequency
-        eff_f = default_f if comp_freq is None else comp_freq
-        return [], [], 0.0, eff_f, False, True
-    sched = list(periods) if periods is not None else generate_schedule(term_sheet)
-    flows, eff_freq = build_remaining_flows(term_sheet, settlement_date, sched, comp_freq)
-    amounts = [float(fl.amount) for fl in flows]
-    exponents = [float(fl.period_exponent) for fl in flows]
-    acc = float(accrued_interest(term_sheet, settlement_date, schedule=sched))
-    use_simple = term_sheet.frequency > 0 and len(flows) == 1 and exponents[0] <= 1.0
-    return amounts, exponents, acc, eff_freq, use_simple, False
-
-
 def _pack_rows(
-    rows: Sequence[tuple[list[float], list[float], float, int, bool, bool]],
+    rows: Sequence[
+        tuple[Sequence[float], Sequence[float], float, int, bool, bool]
+    ],
     face_values: Sequence[float],
 ) -> PreparedBatch:
     """Pack per-bond flow vectors into padded float64 NumPy matrices."""
@@ -134,17 +113,17 @@ def _pack_rows(
     )
 
 
-def prepare_batch_unpacked(
+def prepare_batch(
     term_sheets: Sequence[TermSheet],
     settlement_dates: Sequence[date] | date,
     compounding_frequencies: Sequence[int | None] | int | None = None,
 ) -> PreparedBatch:
-    """Encode a batch of term sheets and settlement dates into dense NumPy arrays."""
+    """Encode a batch of term sheets and settlement dates using cached schedules."""
     n = len(term_sheets)
     dates = _normalize_settlements(settlement_dates, n)
     comp_freqs = _normalize_compounding(compounding_frequencies, n)
     rows = [
-        _encode_single_bond(ts, dt, cf)
+        get_cached_encoded_row(ts, dt, cf)
         for ts, dt, cf in zip(term_sheets, dates, comp_freqs, strict=True)
     ]
     faces = [float(ts.face_value) for ts in term_sheets]
@@ -209,6 +188,6 @@ def price_batch_from_yield(
     *,
     compounding_frequencies: Sequence[int | None] | int | None = None,
 ) -> BatchBondPrices:
-    """Price a batch of bonds from YTM using the vectorized NumPy float64 engine."""
-    prepared = prepare_batch_unpacked(term_sheets, settlement_dates, compounding_frequencies)
+    """Price a batch of bonds from YTM using cached schedules and vectorized NumPy."""
+    prepared = prepare_batch(term_sheets, settlement_dates, compounding_frequencies)
     return price_prepared_batch(prepared, ytms)
