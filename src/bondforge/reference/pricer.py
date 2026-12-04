@@ -11,7 +11,12 @@ from bondforge.conventions.day_count import day_count_fraction
 from bondforge.decimal_ctx import BONDFORGE_CONTEXT
 from bondforge.models import TermSheet
 from bondforge.schedule.accrued import accrued_interest, is_ex_coupon
-from bondforge.schedule.generator import CouponPeriod, generate_schedule
+from bondforge.schedule.generator import (
+    CouponPeriod,
+    _is_month_end,
+    _shift_months,
+    generate_schedule,
+)
 
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
@@ -77,6 +82,8 @@ def _cycle_coupon_amount(
     """Sum coupon cash flow across sub-periods of a cash-flow cycle."""
     total = _ZERO
     for p in cycle:
+        if p.coupon_rate == _ZERO:
+            continue
         dcf = day_count_fraction(
             term_sheet.day_count,
             p.accrual_start,
@@ -165,6 +172,27 @@ def _build_remaining_flows_coupon(
     return flows
 
 
+def zero_coupon_year_fraction(
+    term_sheet: TermSheet,
+    settlement_date: date,
+    end_date: date,
+    eff_freq: int,
+) -> Decimal:
+    """Compute year fraction for a zero-coupon cash flow including ICMA quasi-periods."""
+    ref_freq = eff_freq if (eff_freq > 0 and 12 % eff_freq == 0) else 2
+    step_months = 12 // ref_freq
+    apply_eom = term_sheet.eom and _is_month_end(settlement_date)
+    ref_end = _shift_months(settlement_date, step_months, apply_eom)
+    return day_count_fraction(
+        term_sheet.day_count,
+        settlement_date,
+        end_date,
+        ref_start=settlement_date,
+        ref_end=ref_end,
+        frequency=ref_freq,
+    )
+
+
 def build_remaining_flows(
     term_sheet: TermSheet,
     settlement_date: date,
@@ -186,7 +214,7 @@ def build_remaining_flows(
                 if c_end <= settlement_date:
                     continue
                 prin = sum((p.principal_repayment for p in cycle), _ZERO)
-                years = day_count_fraction(term_sheet.day_count, settlement_date, c_end)
+                years = zero_coupon_year_fraction(term_sheet, settlement_date, c_end, eff_freq)
                 flows.append(DiscountedFlow(cycle[-1].payment_date, prin, years * freq_dec))
             return flows, eff_freq
         eff_freq = term_sheet.frequency if compounding_frequency is None else compounding_frequency

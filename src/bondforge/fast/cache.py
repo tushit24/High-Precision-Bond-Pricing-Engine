@@ -15,6 +15,7 @@ from bondforge.reference.pricer import (
     _group_coupon_cycles,
     _next_period_exponent,
     validate_settlement_date,
+    zero_coupon_year_fraction,
 )
 from bondforge.schedule.accrued import accrued_interest, is_ex_coupon
 from bondforge.schedule.generator import CouponPeriod, generate_schedule
@@ -57,13 +58,17 @@ def get_cached_schedule_data(term_sheet: TermSheet) -> CachedScheduleData:
         for grp in grouped:
             cpn = _cycle_coupon_amount(term_sheet, grp)
             prin = sum((p.principal_repayment for p in grp), _ZERO)
-            ref_dcf = day_count_fraction(
-                term_sheet.day_count,
-                grp[0].ref_start,
-                grp[0].ref_end,
-                ref_start=grp[0].ref_start,
-                ref_end=grp[0].ref_end,
-                frequency=term_sheet.frequency if term_sheet.frequency > 0 else None,
+            ref_dcf = (
+                _ZERO
+                if term_sheet.frequency == 0
+                else day_count_fraction(
+                    term_sheet.day_count,
+                    grp[0].ref_start,
+                    grp[0].ref_end,
+                    ref_start=grp[0].ref_start,
+                    ref_end=grp[0].ref_end,
+                    frequency=term_sheet.frequency,
+                )
             )
             cached_cycles.append(
                 CachedCycle(
@@ -97,8 +102,8 @@ def _encode_zero_coupon_rows(
         for cyc in data.cycles:
             if cyc.accrual_end <= settlement_date:
                 continue
-            years = day_count_fraction(
-                data.term_sheet.day_count, settlement_date, cyc.accrual_end
+            years = zero_coupon_year_fraction(
+                data.term_sheet, settlement_date, cyc.accrual_end, eff_freq
             )
             amounts.append(float(cyc.principal_repayment))
             exponents.append(float(years * freq_dec))
