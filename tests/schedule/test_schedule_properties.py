@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from decimal import Decimal, localcontext
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from bondforge import TermSheet
@@ -108,6 +108,24 @@ def term_sheets(draw: st.DrawFn, *, allow_zero: bool = True) -> TermSheet:
 
 
 @settings(max_examples=120)
+@example(
+    ts=TermSheet(
+        face_value=Decimal("157264"),
+        coupon_rate=Decimal("0"),
+        frequency=0,
+        day_count="ACT/360",
+        issue_date=date(2020, 1, 1),
+        maturity_date=date(2020, 1, 31),
+        business_day_convention="unadjusted",
+        calendar="weekend",
+        eom=False,
+        amortization_schedule=[
+            (date(2020, 1, 2), Decimal("1") / Decimal("39")),
+            (date(2020, 1, 3), Decimal("1") / Decimal("39")),
+            (date(2020, 1, 31), Decimal("1") - Decimal("2") * (Decimal("1") / Decimal("39"))),
+        ],
+    )
+)
 @given(ts=term_sheets())
 def test_schedule_continuity_and_principal_conservation(ts: TermSheet) -> None:
     """Dates are strictly increasing & contiguous; principal sums exactly to face_value."""
