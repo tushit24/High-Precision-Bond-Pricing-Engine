@@ -30,7 +30,8 @@
     h2 { font-size: 1.05rem; color: var(--text); border-bottom: 1px solid var(--border); padding-bottom: 6px; }
     .container { max-width: 1320px; margin: 0 auto; display: grid; gap: 16px; }
     .grid-2 { display: grid; grid-template-columns: 380px 1fr; gap: 16px; align-items: start; }
-    @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+    .grid-equal { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 960px) { .grid-2, .grid-equal { grid-template-columns: 1fr; } }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -49,6 +50,7 @@
       padding: 7px 9px;
       font-size: 0.88rem;
     }
+    textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.8rem; }
     input[type="checkbox"] { width: 16px; height: 16px; }
     .check-row { flex-direction: row; align-items: center; gap: 8px; padding-top: 18px; }
     button {
@@ -58,7 +60,7 @@
       font-weight: 600;
     }
     button:hover { background: #0369a1; }
-    .btn-row { display: flex; gap: 8px; margin-top: 8px; }
+    .btn-row { display: flex; gap: 8px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
     .btn-secondary { background: #334155; border-color: #475569; }
     .metrics-grid {
       display: grid;
@@ -90,9 +92,11 @@
       text-align: left;
     }
     th { color: var(--muted); font-weight: 600; background: #162033; position: sticky; top: 0; }
-    .table-wrap { max-height: 360px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+    .table-wrap { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
     .badge { padding: 1px 6px; border-radius: 4px; font-size: 0.72rem; background: #334155; }
     .badge-stub { background: rgba(251, 191, 36, 0.2); color: var(--warn); }
+    canvas { width: 100%; height: 280px; background: #0b1220; border: 1px solid var(--border); border-radius: 6px; display: block; }
+    .status-note { font-size: 0.8rem; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -197,6 +201,43 @@
         </section>
       </div>
     </div>
+
+    <div class="grid-equal">
+      <section class="card">
+        <h2>Price-vs-Yield Curve (Vectorized /batch)</h2>
+        <canvas id="py-canvas" width="600" height="280"></canvas>
+        <div class="btn-row" style="justify-content:space-between;">
+          <span class="status-note">Cyan: Clean Price &nbsp;|&nbsp; Emerald: Dirty Price &nbsp;|&nbsp; Amber Dot: Active YTM</span>
+          <span class="status-note" id="chart-status">-</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Batch Upload (JSON or CSV &rarr; /batch)</h2>
+        <div class="btn-row" style="margin-top:0;margin-bottom:8px;">
+          <input id="batch-file" type="file" accept=".json,.csv" />
+          <button type="button" id="btn-run-batch">Run Batch</button>
+          <span class="status-note" id="batch-status">Ready</span>
+        </div>
+        <textarea id="batch-input" rows="5"></textarea>
+        <div class="table-wrap" style="max-height:170px;margin-top:8px;">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Settlement</th>
+                <th>YTM</th>
+                <th>Clean Price</th>
+                <th>Dirty Price</th>
+                <th>Accrued</th>
+                <th>Clean %</th>
+              </tr>
+            </thead>
+            <tbody id="batch-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
   </div>
 
   <script>
@@ -205,6 +246,7 @@
       const n = Number(val);
       return Number.isFinite(n) ? n.toFixed(dp) : String(val);
     };
+    let lastCurveData = null;
 
     function showError(msg) {
       const box = $("error-box");
@@ -270,6 +312,69 @@
       }
     }
 
+    function drawPriceYieldChart(yields, cleanPrices, dirtyPrices, activeYtm, activeClean) {
+      lastCurveData = { yields, cleanPrices, dirtyPrices, activeYtm, activeClean };
+      const canvas = $("py-canvas");
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(320, Math.floor(rect.width || 600));
+      const h = 280;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      const pad = { l: 58, r: 18, t: 18, b: 32 };
+      const pw = w - pad.l - pad.r;
+      const ph = h - pad.t - pad.b;
+      const xMin = yields[0], xMax = yields[yields.length - 1];
+      const allY = cleanPrices.concat(dirtyPrices);
+      let yMin = Math.min(...allY), yMax = Math.max(...allY);
+      if (yMax <= yMin) { yMin -= 1; yMax += 1; }
+      const yPad = (yMax - yMin) * 0.08;
+      yMin -= yPad; yMax += yPad;
+      const toX = (x) => pad.l + ((x - xMin) / Math.max(xMax - xMin, 1e-9)) * pw;
+      const toY = (y) => pad.t + ph - ((y - yMin) / (yMax - yMin)) * ph;
+
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 1;
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px sans-serif";
+      for (let i = 0; i <= 4; i++) {
+        const yv = yMin + (i / 4) * (yMax - yMin);
+        const py = toY(yv);
+        ctx.beginPath(); ctx.moveTo(pad.l, py); ctx.lineTo(w - pad.r, py); ctx.stroke();
+        ctx.fillText(yv.toFixed(1), 6, py + 4);
+      }
+      for (let i = 0; i <= 4; i++) {
+        const xv = xMin + (i / 4) * (xMax - xMin);
+        const px = toX(xv);
+        ctx.beginPath(); ctx.moveTo(px, pad.t); ctx.lineTo(px, h - pad.b); ctx.stroke();
+        ctx.fillText((xv * 100).toFixed(1) + "%", px - 14, h - 10);
+      }
+
+      const plotLine = (ys, color) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        yields.forEach((x, idx) => {
+          const px = toX(x), py = toY(ys[idx]);
+          if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+      };
+      plotLine(dirtyPrices, "#34d399");
+      plotLine(cleanPrices, "#38bdf8");
+
+      if (Number.isFinite(activeYtm) && Number.isFinite(activeClean)) {
+        ctx.fillStyle = "#fbbf24";
+        ctx.beginPath();
+        ctx.arc(toX(activeYtm), toY(activeClean), 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
     async function postJson(url, payload) {
       const resp = await fetch(url, {
         method: "POST",
@@ -284,6 +389,19 @@
       return json;
     }
 
+    async function updateCurveChart(ts, settlement_date, activeYtm, activeClean) {
+      const yMin = Math.min(-0.02, activeYtm - 0.04);
+      const yMax = Math.max(0.16, activeYtm + 0.06);
+      const nPts = 31;
+      const yields = Array.from({ length: nPts }, (_, i) => yMin + (i / (nPts - 1)) * (yMax - yMin));
+      const items = yields.map((y) => ({ term_sheet: ts, settlement_date, ytm: y }));
+      const batch = await postJson("/batch", { items });
+      const cleans = batch.results.map((r) => r.clean_price);
+      const dirties = batch.results.map((r) => r.dirty_price);
+      drawPriceYieldChart(yields, cleans, dirties, activeYtm, activeClean);
+      $("chart-status").textContent = `${nPts} curve points`;
+    }
+
     async function runPriceAndSchedule() {
       showError(null);
       const ts = readTermSheet();
@@ -296,6 +414,7 @@
         ]);
         renderMetrics(priceData, ytm);
         renderSchedule(schedData.periods);
+        await updateCurveChart(ts, settlement_date, Number(ytm), Number(priceData.clean_price));
       } catch (err) {
         showError(err.message);
       }
@@ -313,14 +432,92 @@
         const face = Number(ts.face_value);
         data.clean_pct = (Number(data.clean_price) * 100) / face;
         renderMetrics(data, data.ytm);
+        await updateCurveChart(ts, settlement_date, Number(data.ytm), Number(data.clean_price));
       } catch (err) {
         showError(err.message);
       }
     }
 
+    function parseBatchPayload(text) {
+      const trimmed = text.trim();
+      if (!trimmed) throw new Error("Batch input is empty.");
+      if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed) ? parsed : (parsed.items || []);
+      }
+      const lines = trimmed.split(/\r?\n/).filter((l) => l.trim());
+      if (lines.length < 2) throw new Error("CSV needs header + at least one data row.");
+      const headers = lines[0].split(",").map((s) => s.trim());
+      return lines.slice(1).map((line) => {
+        const vals = line.split(",").map((s) => s.trim());
+        const row = Object.fromEntries(headers.map((h, i) => [h, vals[i]]));
+        return {
+          term_sheet: {
+            face_value: row.face_value,
+            coupon_rate: row.coupon_rate,
+            frequency: Number(row.frequency),
+            day_count: row.day_count,
+            issue_date: row.issue_date,
+            maturity_date: row.maturity_date,
+            business_day_convention: row.business_day_convention || "following",
+            calendar: row.calendar || "weekend",
+            eom: row.eom === "true"
+          },
+          settlement_date: row.settlement_date,
+          ytm: Number(row.ytm)
+        };
+      });
+    }
+
+    async function runBatchUpload() {
+      showError(null);
+      try {
+        const items = parseBatchPayload($("batch-input").value);
+        const t0 = performance.now();
+        const res = await postJson("/batch", { items });
+        const dt = (performance.now() - t0).toFixed(2);
+        $("batch-status").textContent = `${res.count} bonds priced in ${dt} ms`;
+        const tbody = $("batch-body");
+        tbody.innerHTML = "";
+        res.results.forEach((r, idx) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML =
+            `<td>${idx + 1}</td>` +
+            `<td>${items[idx].settlement_date}</td>` +
+            `<td>${fmt(items[idx].ytm * 100, 3)}%</td>` +
+            `<td>${fmt(r.clean_price, 6)}</td>` +
+            `<td>${fmt(r.dirty_price, 6)}</td>` +
+            `<td>${fmt(r.accrued_interest, 6)}</td>` +
+            `<td>${fmt(r.clean_pct, 4)}%</td>`;
+          tbody.appendChild(tr);
+        });
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    $("batch-file").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      $("batch-input").value = await file.text();
+    });
+    $("btn-run-batch").addEventListener("click", runBatchUpload);
     $("bond-form").addEventListener("submit", (e) => { e.preventDefault(); runPriceAndSchedule(); });
     $("btn-solve-ytm").addEventListener("click", runSolveYield);
-    window.addEventListener("DOMContentLoaded", runPriceAndSchedule);
+    window.addEventListener("resize", () => {
+      if (lastCurveData) {
+        const d = lastCurveData;
+        drawPriceYieldChart(d.yields, d.cleanPrices, d.dirtyPrices, d.activeYtm, d.activeClean);
+      }
+    });
+    window.addEventListener("DOMContentLoaded", () => {
+      const ts = readTermSheet();
+      $("batch-input").value = JSON.stringify([
+        { term_sheet: ts, settlement_date: "2025-04-15", ytm: 0.055 },
+        { term_sheet: { ...ts, coupon_rate: "0", frequency: 0 }, settlement_date: "2025-04-15", ytm: 0.062 }
+      ], null, 2);
+      runPriceAndSchedule();
+    });
   </script>
 </body>
 </html>

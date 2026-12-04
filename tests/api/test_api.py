@@ -41,6 +41,10 @@ def test_ui_homepage_served_offline() -> None:
     assert "BondForge" in resp.text
     assert 'id="bond-form"' in resp.text
     assert 'id="schedule-body"' in resp.text
+    assert 'id="py-canvas"' in resp.text
+    assert 'id="batch-file"' in resp.text
+    assert 'id="batch-input"' in resp.text
+    assert 'id="btn-run-batch"' in resp.text
     assert "http://" not in resp.text
     assert "https://" not in resp.text
 
