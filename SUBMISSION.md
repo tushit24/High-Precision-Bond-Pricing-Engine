@@ -1,7 +1,7 @@
 **Problem 1 - High-Precision Bond Pricing Engine**
 
-- **Candidate:** `[YOUR_NAME]`
-- **College | Roll:** `[COLLEGE_NAME] | [ROLL_NUMBER]`
+- **Candidate:** Tushit Tiwari
+- **College | Roll:** Vellore Institute of Technology | 23BEY10049
 - **Repository:** https://github.com/tushit24/High-Precision-Bond-Pricing-Engine.git
 - **Commit:** `<FINAL_FREEZE_COMMIT_HASH>`
 
@@ -65,4 +65,4 @@ Bug 3 stemmed from conflicting spec rules (exact principal conservation vs outpu
 
 **Bug 4 Diagnosis (`b61ff02`):** Hypothesis `test_accrued_interest_sign_and_boundary_properties` returned `0.000583...` instead of `0` on `2021-03-13` (Saturday `first_coupon_date`) before a `2021-03-14` amortization (`following`/`weekend`). Both rolled to `2021-03-15`, so `_coupon_cycle_slice` (`accrued.py`) and `_group_coupon_cycles` (`reference/pricer.py`) merged across the coupon boundary on matching `payment_date` and zero principal. Adding `accrual_end < ref_end` (`_same_coupon_cycle`) in `b61ff02` fixed it.
 
-- **Tools Used:** Antigravity (model: `[MODEL_NAME]`) for code generation; Claude (claude.ai) for problem selection and prompt design.
+- **Tools Used:** Antigravity (model: Gemini 4 Hydrogen) for code generation; Claude (claude.ai) for problem selection and prompt design.

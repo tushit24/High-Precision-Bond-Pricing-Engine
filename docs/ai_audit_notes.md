@@ -2,7 +2,7 @@
 
 Mandatory log of real bugs caught by property-based (Hypothesis), parity, and unit tests during development and testing.
 
-- **Tools Used:** `[CONFIRM_AI_TOOLS_AND_MODELS_USED]`
+- **Tools Used:** Antigravity (model: Gemini 4 Hydrogen) for code generation; Claude (claude.ai) for problem selection and prompt design.
 - **Total Logged Fixes:** 6
 
 | Date | Phase | Defect | Fix Commit | Guarding Test(s) |
