@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import importlib
+import json
+import re
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -47,6 +50,106 @@ def test_ui_homepage_served_offline() -> None:
     assert 'id="btn-run-batch"' in resp.text
     assert "http://" not in resp.text
     assert "https://" not in resp.text
+    assert "applyFormFieldErrors" in resp.text
+    assert "row-err-cell" in resp.text
+    assert "compounding_frequency" in resp.text
+    assert "default-batch-json" in resp.text
+    assert "splitCsvRow" in resp.text
+
+
+def test_ui_default_batch_payload_matches_sample_and_succeeds() -> None:
+    """Default batch payload embedded in index.html equals sample_batch.json with 0 errors."""
+    client = TestClient(create_app())
+    html = client.get("/").text
+    match = re.search(
+        r'<script id="default-batch-json" type="application/json">\s*(.*?)\s*</script>',
+        html,
+        re.DOTALL,
+    )
+    assert match is not None, "Expected embedded default-batch-json script in index.html"
+    embedded_payload = json.loads(match.group(1))
+    sample_path = Path(__file__).resolve().parents[2] / "data" / "sample" / "sample_batch.json"
+    sample_payload = json.loads(sample_path.read_text(encoding="utf-8"))
+    assert embedded_payload == sample_payload
+
+    resp = client.post("/batch", json=embedded_payload)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["error_count"] == 0
+    assert data["count"] == len(sample_payload["items"])
+
+
+def test_sample_portfolio_file_matches_batch_schema() -> None:
+    """data/sample_portfolio.json passes POST /batch cleanly with zero row errors."""
+    client = TestClient(create_app())
+    portfolio_path = Path(__file__).resolve().parents[2] / "data" / "sample_portfolio.json"
+    payload = json.loads(portfolio_path.read_text(encoding="utf-8"))
+    resp = client.post("/batch", json=payload)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["error_count"] == 0
+    assert data["count"] == len(payload["items"]) == 3
+
+
+def test_batch_extra_and_missing_field_error_formatting() -> None:
+    """Extra-forbidden and missing fields return sanitized field path and message."""
+    client = TestClient(create_app())
+    extra_row = {
+        "name": "IN_GOI_5Y_BULLET",
+        "term_sheet": _sample_term_sheet(),
+        "settlement_date": "2025-04-15",
+        "ytm": 0.06,
+    }
+    missing_ytm = {
+        "id": "missing-ytm",
+        "term_sheet": _sample_term_sheet(),
+        "settlement_date": "2025-04-15",
+    }
+    missing_maturity = {
+        "id": "missing-maturity",
+        "term_sheet": {
+            k: v for k, v in _sample_term_sheet().items() if k != "maturity_date"
+        },
+        "settlement_date": "2025-04-15",
+        "ytm": 0.06,
+    }
+    resp = client.post(
+        "/batch",
+        json={"items": [extra_row, missing_ytm, missing_maturity]},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["count"] == 0
+    assert data["error_count"] == 3
+
+    e0, e1, e2 = data["errors"]
+    assert e0["index"] == 0
+    assert e0["error"]["field"] == "name"
+    assert e0["error"]["message"] == "unknown field 'name'"
+
+    assert e1["index"] == 1
+    assert e1["id"] == "missing-ytm"
+    assert e1["error"]["field"] == "ytm"
+    assert e1["error"]["message"] == "field required"
+
+    assert e2["index"] == 2
+    assert e2["id"] == "missing-maturity"
+    assert e2["error"]["field"] == "term_sheet.maturity_date"
+    assert e2["error"]["message"] == "field required"
+
+    # Single-form endpoint also reports sanitized extra/missing field paths.
+    bad_single = client.post(
+        "/price",
+        json={
+            "term_sheet": {**_sample_term_sheet(), "bogus_key": 1},
+            "ytm": "0.05",
+        },
+    )
+    assert bad_single.status_code == 422
+    details = bad_single.json()["error"]["details"]
+    by_field = {d["field"]: d["msg"] for d in details}
+    assert by_field["term_sheet.bogus_key"] == "unknown field 'bogus_key'"
+    assert by_field["settlement_date"] == "field required"
 
 
 def test_health_endpoint() -> None:

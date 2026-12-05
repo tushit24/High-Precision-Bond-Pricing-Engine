@@ -96,13 +96,18 @@ def _format_pydantic_details(errors: list[dict[str, object]]) -> list[dict[str, 
     for err in errors:
         raw_loc = err.get("loc", ())
         loc_list = list(raw_loc) if isinstance(raw_loc, (list, tuple)) else []
+        raw_type = str(err.get("type", ""))
         msg = _clean_msg(err.get("msg", ""))
+        if raw_type == "extra_forbidden" and loc_list:
+            msg = f"unknown field '{loc_list[-1]}'"
+        elif raw_type == "missing":
+            msg = "field required"
         cleaned.append(
             {
                 "loc": loc_list,
                 "field": _format_error_field(loc_list, msg),
                 "msg": msg,
-                "type": str(err.get("type", "")),
+                "type": raw_type,
             }
         )
     return cleaned

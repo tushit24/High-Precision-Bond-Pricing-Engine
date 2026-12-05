@@ -86,6 +86,12 @@
       display: none;
       font-size: 0.86rem;
     }
+    .error-list { margin: 6px 0 0 18px; padding: 0; }
+    .error-list li { margin: 2px 0; }
+    .input-invalid { border-color: var(--bad) !important; }
+    .field-err { color: var(--bad); font-size: 0.74rem; margin-top: 2px; min-height: 0; }
+    .badge-err { background: rgba(248, 113, 113, 0.2); color: #fecaca; }
+    .row-err-cell { color: #fecaca; text-align: left !important; font-size: 0.8rem; }
     table { width: 100%; border-collapse: collapse; font-size: 0.83rem; font-variant-numeric: tabular-nums; }
     th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right; }
     th:first-child, td:first-child, th:nth-child(2), td:nth-child(2), th:nth-child(3), td:nth-child(3) {
@@ -220,17 +226,19 @@
           <span class="status-note" id="batch-status">Ready</span>
         </div>
         <textarea id="batch-input" rows="5"></textarea>
-        <div class="table-wrap" style="max-height:170px;margin-top:8px;">
+        <div class="table-wrap" style="max-height:200px;margin-top:8px;">
           <table>
             <thead>
               <tr>
                 <th>#</th>
+                <th>ID</th>
                 <th>Settlement</th>
                 <th>YTM</th>
                 <th>Clean Price</th>
                 <th>Dirty Price</th>
                 <th>Accrued</th>
                 <th>Clean %</th>
+                <th>Status / Validation</th>
               </tr>
             </thead>
             <tbody id="batch-body"></tbody>
@@ -248,11 +256,61 @@
     };
     let lastCurveData = null;
 
-    function showError(msg) {
+    function clearFormFieldErrors() {
+      document.querySelectorAll("#bond-form .input-invalid").forEach((el) => {
+        el.classList.remove("input-invalid");
+      });
+      document.querySelectorAll("#bond-form .field-err").forEach((el) => el.remove());
+    }
+
+    function applyFormFieldErrors(details) {
+      if (!Array.isArray(details)) return;
+      const seen = new Set();
+      for (const item of details) {
+        const fieldPath = String(item.field || "");
+        const msg = String(item.msg || "");
+        if (!fieldPath || !msg) continue;
+        let inputId = fieldPath.replace(/^term_sheet\./, "").split(".")[0];
+        if (inputId === "clean_price") inputId = "target_clean";
+        const input = $(inputId);
+        if (!input || seen.has(inputId)) continue;
+        seen.add(inputId);
+        input.classList.add("input-invalid");
+        const label = input.closest("label");
+        if (label) {
+          const span = document.createElement("span");
+          span.className = "field-err";
+          span.textContent = `${fieldPath}: ${msg}`;
+          label.appendChild(span);
+        }
+      }
+    }
+
+    function showError(errOrMsg, details = null) {
       const box = $("error-box");
-      if (!msg) { box.style.display = "none"; box.textContent = ""; return; }
+      if (!errOrMsg) {
+        box.style.display = "none";
+        box.replaceChildren();
+        return;
+      }
+      const message = typeof errOrMsg === "string" ? errOrMsg : (errOrMsg.message || "Request failed.");
+      const detailList = details || (typeof errOrMsg === "object" ? errOrMsg.details : null);
+      box.replaceChildren();
+      const title = document.createElement("div");
+      title.textContent = message;
+      box.appendChild(title);
+      if (Array.isArray(detailList) && detailList.length > 0) {
+        const ul = document.createElement("ul");
+        ul.className = "error-list";
+        for (const d of detailList) {
+          const li = document.createElement("li");
+          const field = d.field ? `${d.field}: ` : "";
+          li.textContent = `${field}${d.msg || ""}`;
+          ul.appendChild(li);
+        }
+        box.appendChild(ul);
+      }
       box.style.display = "block";
-      box.textContent = msg;
     }
 
     function readTermSheet() {
@@ -384,7 +442,10 @@
       const json = await resp.json();
       if (!resp.ok) {
         const err = json.error || {};
-        throw new Error(err.message || `Request failed (${resp.status})`);
+        const error = new Error(err.message || `Request failed (${resp.status})`);
+        error.code = err.code || "request_error";
+        error.details = Array.isArray(err.details) ? err.details : null;
+        throw error;
       }
       return json;
     }
@@ -404,6 +465,7 @@
 
     async function runPriceAndSchedule() {
       showError(null);
+      clearFormFieldErrors();
       const ts = readTermSheet();
       const settlement_date = $("settlement_date").value;
       const ytm = $("ytm").value.trim();
@@ -416,16 +478,22 @@
         renderSchedule(schedData.periods);
         await updateCurveChart(ts, settlement_date, Number(ytm), Number(priceData.clean_price));
       } catch (err) {
-        showError(err.message);
+        showError(err);
+        applyFormFieldErrors(err.details);
       }
     }
 
     async function runSolveYield() {
       showError(null);
+      clearFormFieldErrors();
       const ts = readTermSheet();
       const settlement_date = $("settlement_date").value;
       const clean_price = $("target_clean").value.trim();
-      if (!clean_price) { showError("Enter a target Clean Price to solve YTM."); return; }
+      if (!clean_price) {
+        showError("Enter a target Clean Price to solve YTM.");
+        applyFormFieldErrors([{ field: "clean_price", msg: "Required to solve YTM." }]);
+        return;
+      }
       try {
         const data = await postJson("/yield", { term_sheet: ts, settlement_date, clean_price });
         $("ytm").value = Number(data.ytm).toFixed(8);
@@ -434,65 +502,158 @@
         renderMetrics(data, data.ytm);
         await updateCurveChart(ts, settlement_date, Number(data.ytm), Number(data.clean_price));
       } catch (err) {
-        showError(err.message);
+        showError(err);
+        applyFormFieldErrors(err.details);
       }
     }
 
+    function splitCsvRow(line) {
+      const out = [];
+      let cur = "";
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === "," && !inQuotes) {
+          out.push(cur.trim());
+          cur = "";
+        } else {
+          cur += ch;
+        }
+      }
+      out.push(cur.trim());
+      return out;
+    }
+
     function parseBatchPayload(text) {
-      const trimmed = text.trim();
+      const trimmed = text.replace(/^\uFEFF/, "").trim();
       if (!trimmed) throw new Error("Batch input is empty.");
       if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
         const parsed = JSON.parse(trimmed);
-        return Array.isArray(parsed) ? parsed : (parsed.items || []);
+        if (Array.isArray(parsed)) return { payload: { items: parsed }, items: parsed };
+        if (parsed && typeof parsed === "object") {
+          return { payload: parsed, items: Array.isArray(parsed.items) ? parsed.items : [] };
+        }
+        throw new Error("Batch JSON must be an array of items or an {items: [...]} object.");
       }
       const lines = trimmed.split(/\r?\n/).filter((l) => l.trim());
       if (lines.length < 2) throw new Error("CSV needs header + at least one data row.");
-      const headers = lines[0].split(",").map((s) => s.trim());
-      return lines.slice(1).map((line) => {
-        const vals = line.split(",").map((s) => s.trim());
+      const headers = splitCsvRow(lines[0]);
+      const maybeNum = (val) => {
+        if (val === undefined || val === "") return val;
+        const n = Number(val);
+        return Number.isFinite(n) ? n : val;
+      };
+      const items = lines.slice(1).map((line) => {
+        const vals = splitCsvRow(line);
         const row = Object.fromEntries(headers.map((h, i) => [h, vals[i]]));
-        return {
-          term_sheet: {
-            face_value: row.face_value,
-            coupon_rate: row.coupon_rate,
-            frequency: Number(row.frequency),
-            day_count: row.day_count,
-            issue_date: row.issue_date,
-            maturity_date: row.maturity_date,
-            business_day_convention: row.business_day_convention || "following",
-            calendar: row.calendar || "weekend",
-            eom: row.eom === "true"
-          },
-          settlement_date: row.settlement_date,
-          ytm: Number(row.ytm)
+        const ts = {
+          face_value: row.face_value,
+          coupon_rate: row.coupon_rate,
+          frequency: maybeNum(row.frequency),
+          day_count: row.day_count,
+          issue_date: row.issue_date,
+          maturity_date: row.maturity_date,
+          business_day_convention: row.business_day_convention || "following",
+          calendar: row.calendar || "weekend",
+          eom: String(row.eom).toLowerCase() === "true"
         };
+        if (row.first_coupon_date) ts.first_coupon_date = row.first_coupon_date;
+        if (row.ex_coupon_days !== undefined && row.ex_coupon_days !== "") {
+          ts.ex_coupon_days = maybeNum(row.ex_coupon_days);
+        }
+        if (row.settlement_lag_days !== undefined && row.settlement_lag_days !== "") {
+          ts.settlement_lag_days = maybeNum(row.settlement_lag_days);
+        }
+        const item = {
+          term_sheet: ts,
+          settlement_date: row.settlement_date,
+          ytm: maybeNum(row.ytm)
+        };
+        if (row.id) item.id = row.id;
+        if (row.compounding_frequency !== undefined && row.compounding_frequency !== "") {
+          item.compounding_frequency = maybeNum(row.compounding_frequency);
+        }
+        return item;
       });
+      return { payload: { items }, items };
+    }
+
+    function appendBatchCell(tr, text, className = "") {
+      const td = document.createElement("td");
+      if (className) td.className = className;
+      td.textContent = text;
+      tr.appendChild(td);
+      return td;
     }
 
     async function runBatchUpload() {
       showError(null);
       try {
-        const items = parseBatchPayload($("batch-input").value);
+        const { payload, items } = parseBatchPayload($("batch-input").value);
         const t0 = performance.now();
-        const res = await postJson("/batch", { items });
+        const res = await postJson("/batch", payload);
         const dt = (performance.now() - t0).toFixed(2);
-        $("batch-status").textContent = `${res.count} bonds priced in ${dt} ms`;
-        const tbody = $("batch-body");
-        tbody.innerHTML = "";
-        res.results.forEach((r, idx) => {
-          const tr = document.createElement("tr");
-          tr.innerHTML =
-            `<td>${idx + 1}</td>` +
-            `<td>${items[idx].settlement_date}</td>` +
-            `<td>${fmt(items[idx].ytm * 100, 3)}%</td>` +
-            `<td>${fmt(r.clean_price, 6)}</td>` +
-            `<td>${fmt(r.dirty_price, 6)}</td>` +
-            `<td>${fmt(r.accrued_interest, 6)}</td>` +
-            `<td>${fmt(r.clean_pct, 4)}%</td>`;
-          tbody.appendChild(tr);
+        const errCount = res.error_count || (res.errors ? res.errors.length : 0);
+        $("batch-status").textContent = errCount > 0
+          ? `${res.count} priced, ${errCount} invalid in ${dt} ms`
+          : `${res.count} bonds priced in ${dt} ms`;
+
+        const byIndex = new Map();
+        (res.results || []).forEach((r, pos) => {
+          const k = Number.isInteger(r.index) ? r.index : pos;
+          byIndex.set(k, { kind: "ok", data: r });
         });
+        for (const e of (res.errors || [])) byIndex.set(e.index, { kind: "err", data: e });
+
+        const tbody = $("batch-body");
+        tbody.replaceChildren();
+        for (let idx = 0; idx < items.length; idx++) {
+          const entry = byIndex.get(idx);
+          const rawItem = items[idx] && typeof items[idx] === "object" ? items[idx] : {};
+          const settleText = rawItem.settlement_date !== undefined ? String(rawItem.settlement_date) : "-";
+          const ytmNum = Number(rawItem.ytm);
+          const ytmText = Number.isFinite(ytmNum) ? `${(ytmNum * 100).toFixed(3)}%` : String(rawItem.ytm ?? "-");
+          const rowId = entry && entry.data.id ? String(entry.data.id) : (rawItem.id ? String(rawItem.id) : "-");
+          const tr = document.createElement("tr");
+          appendBatchCell(tr, String(idx + 1));
+          appendBatchCell(tr, rowId);
+          appendBatchCell(tr, settleText);
+          appendBatchCell(tr, ytmText);
+          if (entry && entry.kind === "ok") {
+            const r = entry.data;
+            appendBatchCell(tr, fmt(r.clean_price, 6));
+            appendBatchCell(tr, fmt(r.dirty_price, 6));
+            appendBatchCell(tr, fmt(r.accrued_interest, 6));
+            appendBatchCell(tr, `${fmt(r.clean_pct, 4)}%`);
+            const statusTd = document.createElement("td");
+            const badge = document.createElement("span");
+            badge.className = "badge";
+            badge.textContent = "ok";
+            statusTd.appendChild(badge);
+            tr.appendChild(statusTd);
+          } else {
+            const e = entry ? entry.data.error : { field: "row", message: "Validation failed." };
+            const errText = Array.isArray(e.details) && e.details.length > 0
+              ? e.details.map((d) => `${d.field}: ${d.msg}`).join("; ")
+              : `${e.field}: ${e.message}`;
+            appendBatchCell(tr, "-");
+            appendBatchCell(tr, "-");
+            appendBatchCell(tr, "-");
+            appendBatchCell(tr, "-");
+            appendBatchCell(tr, errText, "row-err-cell");
+          }
+          tbody.appendChild(tr);
+        }
       } catch (err) {
-        showError(err.message);
+        $("batch-status").textContent = "Batch failed";
+        showError(err);
       }
     }
 
@@ -500,6 +661,7 @@
       const file = e.target.files[0];
       if (!file) return;
       $("batch-input").value = await file.text();
+      $("batch-status").textContent = `Loaded ${file.name} — click Run Batch`;
     });
     $("btn-run-batch").addEventListener("click", runBatchUpload);
     $("bond-form").addEventListener("submit", (e) => { e.preventDefault(); runPriceAndSchedule(); });
@@ -511,13 +673,177 @@
       }
     });
     window.addEventListener("DOMContentLoaded", () => {
-      const ts = readTermSheet();
-      $("batch-input").value = JSON.stringify([
-        { term_sheet: ts, settlement_date: "2025-04-15", ytm: 0.055 },
-        { term_sheet: { ...ts, coupon_rate: "0", frequency: 0 }, settlement_date: "2025-04-15", ytm: 0.062 }
-      ], null, 2);
+      $("batch-input").value = $("default-batch-json").textContent.trim();
       runPriceAndSchedule();
     });
+  </script>
+  <script id="default-batch-json" type="application/json">
+{
+  "items": [
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.10",
+        "frequency": 2,
+        "day_count": "30/360 US",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2030-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-01-15",
+      "ytm": 0.08
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.10",
+        "frequency": 2,
+        "day_count": "30/360 US",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2030-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-01-15",
+      "ytm": 0.10
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0",
+        "frequency": 0,
+        "day_count": "30/360 US",
+        "issue_date": "2025-01-15",
+        "maturity_date": "2028-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-01-15",
+      "ytm": 0.06,
+      "compounding_frequency": 1
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.08",
+        "frequency": 1,
+        "day_count": "30/360 US",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2029-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-01-15",
+      "ytm": 0.08
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.08",
+        "frequency": 2,
+        "day_count": "30/360 US",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2029-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2024-03-16",
+      "ytm": 0.08
+    },
+    {
+      "term_sheet": {
+        "face_value": "1000",
+        "coupon_rate": "0.06",
+        "frequency": 2,
+        "day_count": "ACT/ACT ICMA",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2028-07-15",
+        "business_day_convention": "modified_following",
+        "calendar": "INDIA",
+        "eom": false,
+        "amortization_schedule": [
+          ["2026-07-15", "0.25"],
+          ["2027-07-15", "0.25"],
+          ["2028-07-15", "0.50"]
+        ],
+        "step_up_schedule": [
+          ["2026-01-15", "0.075"]
+        ],
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-04-15",
+      "ytm": 0.07
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.055",
+        "frequency": 2,
+        "day_count": "ACT/ACT ISDA",
+        "issue_date": "2024-02-29",
+        "maturity_date": "2028-02-29",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": true,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-04-15",
+      "ytm": 0.05
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.04",
+        "frequency": 2,
+        "day_count": "ACT/ACT ICMA",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2029-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-04-15",
+      "ytm": -0.015
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.06",
+        "frequency": 2,
+        "day_count": "ACT/365F",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2026-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2026-01-14",
+      "ytm": 0.05
+    }
+  ]
+}
   </script>
 </body>
 </html>
