@@ -32,7 +32,7 @@ An offline dashboard at `/` (HTML5, CSS, vanilla JS, zero CDN) pairs a `TermShee
 
 ## 5. Invariants, Concurrency, and Edge Conditions
 
-The suite (`167` passed on dev host; `132` passed, `2` module skips for `QuantLib` and `httpx` in slim container) runs under `ruff` and `pytest`. Tests verify principal conservation, `dirty == clean + accrued`, par=100, monotonicity, pull-to-par, round-trip `<= 1e-8`, bump-checked risk, 100k parity, deterministic JSON, adversarial date/yield edges, and masked API errors. Frozen `TermSheet`, thread-local `BONDFORGE_CONTEXT`, and `tests/invariants/test_concurrency.py` (12-thread `ThreadPoolExecutor` bit-exact vs single-threaded `Decimal` under LRU contention) verify thread safety.
+The suite (`171` passed on dev host; `132` passed, `2` module skips for `QuantLib` and `httpx` in slim container) runs under `ruff` and `pytest`. Tests verify principal conservation, `dirty == clean + accrued`, par=100, monotonicity, pull-to-par, round-trip `<= 1e-8`, bump-checked risk, 100k parity, deterministic JSON, adversarial date/yield edges, and masked API errors. Frozen `TermSheet`, thread-local `BONDFORGE_CONTEXT`, and `tests/invariants/test_concurrency.py` (12-thread `ThreadPoolExecutor` bit-exact vs single-threaded `Decimal` under LRU contention) verify thread safety.
 
 ## 6. Empirical Benchmarks
 
