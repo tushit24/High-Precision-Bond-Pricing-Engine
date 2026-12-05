@@ -1,6 +1,18 @@
 # AI Audit Notes
 
-Mandatory log of bugs caught in earlier code during development and testing.
+Mandatory log of real bugs caught by property-based (Hypothesis), parity, and unit tests during development and testing.
+
+- **Tools Used:** `[CONFIRM_AI_TOOLS_AND_MODELS_USED]`
+- **Total Logged Fixes:** 6
+
+| Date | Phase | Defect | Fix Commit | Guarding Test(s) |
+| --- | --- | --- | --- | --- |
+| 2026-12-04 | Phase 2 | Schedule precision drift on amortization subtraction (`prec=28` vs `prec=34`) | `d00226d` | `test_schedule_continuity_and_principal_conservation` |
+| 2026-12-04 | Phase 2 | Non-monotonic `payment_date` on step-up before amortization split | `d00226d` | `test_schedule_continuity_and_principal_conservation` |
+| 2026-12-04 | Phase 3 | Amortization principal grid conflict at 34-digit precision (`1/39`) | `4523e4c` | `test_schedule_continuity_and_principal_conservation`, `test_amortization_quantization_error_bounds` |
+| 2026-12-04 | Phase 3 | Holiday-rolled payment dates merging adjacent coupon cycles | `b61ff02` | `test_accrued_interest_sign_and_boundary_properties` |
+| 2026-12-04 | Phase 4 | `ACT/ACT ICMA` failure on zero-coupon bonds (`frequency=0`) | `b315e12` | `test_fast_vs_reference_parity_100k_bonds`, `test_fast_vs_reference_end_to_end_distinct_bonds` |
+| 2026-12-04 | Phase 4 | Unit-elastic threshold mismatch in `_optimize_revenue` | `9cc2eeb` | `test_unit_elastic_and_custom_price_bounds_and_determinism` |
 
 ---
 
