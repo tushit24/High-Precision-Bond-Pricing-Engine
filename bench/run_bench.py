@@ -235,8 +235,8 @@ def run_benchmark_suite(mode: str = "full", write_docs: bool = True) -> dict[str
     """Execute the full or quick benchmark suite and optionally persist docs/benchmarks.*."""
     sheets_pool, settles_pool = _build_templates(100, _SEED)
     if mode == "quick":
-        n_single = 250
-        sizes = (1_000, 10_000, 50_000)
+        n_single = 150
+        sizes = (1_000, 10_000)
     else:
         n_single = 1_000
         sizes = (1_000, 100_000, 1_000_000)
