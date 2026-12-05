@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -123,23 +123,39 @@ class BatchItem(BaseModel):
     """Single item in a vectorized batch pricing request."""
 
     model_config = _STRICT
+    id: str | None = Field(default=None, max_length=128)
     term_sheet: TermSheet
     settlement_date: date
     ytm: float
     compounding_frequency: int | None = None
 
+    @model_validator(mode="after")
+    def _check_finite_ytm(self) -> BatchItem:
+        import math
+
+        if not math.isfinite(self.ytm):
+            raise ValueError("ytm must be finite.")
+        if self.compounding_frequency is not None and self.compounding_frequency <= 0:
+            raise ValueError("compounding_frequency must be positive.")
+        return self
+
+
+MAX_BATCH_ITEMS = 10_000
+
 
 class BatchRequest(BaseModel):
-    """Request payload for POST /batch."""
+    """Request payload for POST /batch (envelope-level check only)."""
 
     model_config = _STRICT
-    items: list[BatchItem] = Field(..., min_length=1)
+    items: list[Any] = Field(..., min_length=1, max_length=MAX_BATCH_ITEMS)
 
 
 class BatchResultItem(BaseModel):
     """Single bond pricing result from the fast vectorized engine."""
 
     model_config = _STRICT
+    index: int
+    id: str | None = None
     clean_price: float
     dirty_price: float
     accrued_interest: float
@@ -147,12 +163,33 @@ class BatchResultItem(BaseModel):
     dirty_pct: float
 
 
+class BatchRowErrorDetail(BaseModel):
+    """Sanitized validation or domain error details for one batch row."""
+
+    model_config = _STRICT
+    code: str
+    field: str
+    message: str
+    details: list[dict[str, object]] | None = None
+
+
+class BatchRowError(BaseModel):
+    """Per-row error envelope returned by POST /batch."""
+
+    model_config = _STRICT
+    index: int
+    id: str | None = None
+    error: BatchRowErrorDetail
+
+
 class BatchResponse(BaseModel):
     """Response payload for POST /batch."""
 
     model_config = _STRICT
     count: int
+    error_count: int = 0
     results: list[BatchResultItem]
+    errors: list[BatchRowError] = Field(default_factory=list)
 
 
 class ScheduleRequest(BaseModel):

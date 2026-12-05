@@ -164,6 +164,73 @@ def test_batch_schedule_and_elasticity_endpoints() -> None:
     assert ddata["ci_low"] < float(ddata["elasticity"]) < ddata["ci_high"]
 
 
+def test_batch_per_row_errors_and_envelope_validation() -> None:
+    """POST /batch returns valid rows + per-row {index, id, error}, rejecting bad envelopes."""
+    client = TestClient(create_app())
+    valid_a = {
+        "id": "par-100",
+        "term_sheet": _sample_term_sheet(
+            face_value="100",
+            coupon_rate="0.10",
+            frequency=2,
+            day_count="30/360 US",
+            issue_date="2024-01-15",
+            maturity_date="2030-01-15",
+            business_day_convention="unadjusted",
+            calendar="weekend",
+        ),
+        "settlement_date": "2025-01-15",
+        "ytm": 0.10,
+    }
+    bad_maturity = {
+        "id": "bad-maturity-row",
+        "term_sheet": _sample_term_sheet(
+            issue_date="2025-01-15",
+            maturity_date="2020-01-01",
+        ),
+        "settlement_date": "2025-04-15",
+        "ytm": 0.05,
+    }
+    bad_domain = {
+        "id": "after-maturity-row",
+        "term_sheet": _sample_term_sheet(),
+        "settlement_date": "2035-01-15",
+        "ytm": 0.05,
+    }
+    resp = client.post("/batch", json={"items": [valid_a, bad_maturity, bad_domain]})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["count"] == 1
+    assert data["error_count"] == 2
+    assert len(data["results"]) == 1
+    assert data["results"][0]["index"] == 0
+    assert data["results"][0]["id"] == "par-100"
+    assert abs(data["results"][0]["clean_price"] - 100.0) < 1e-9
+
+    assert len(data["errors"]) == 2
+    err0 = data["errors"][0]
+    assert err0["index"] == 1
+    assert err0["id"] == "bad-maturity-row"
+    assert "maturity_date" in err0["error"]["message"]
+    assert err0["error"]["field"].startswith("term_sheet")
+    assert "Traceback" not in resp.text
+
+    err1 = data["errors"][1]
+    assert err1["index"] == 2
+    assert err1["id"] == "after-maturity-row"
+    assert err1["error"]["field"] == "settlement_date"
+    assert "maturity_date" in err1["error"]["message"]
+
+    # Envelope errors fail at the request level (422)
+    not_list = client.post("/batch", json={"items": "not-a-list"})
+    assert not_list.status_code == 422
+    assert not_list.json()["error"]["code"] == "validation_error"
+
+    over_limit = client.post("/batch", json={"items": [valid_a] * 10001})
+    assert over_limit.status_code == 422
+    assert over_limit.json()["error"]["code"] == "validation_error"
+
+
 def test_structured_error_responses_and_no_stack_trace_leak(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -9,11 +9,15 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import ValidationError
 
 from bondforge.api.schemas import (
+    BatchItem,
     BatchRequest,
     BatchResponse,
     BatchResultItem,
+    BatchRowError,
+    BatchRowErrorDetail,
     ElasticityRequest,
     ElasticityResponse,
     ErrorDetail,
@@ -54,6 +58,84 @@ def _error_json(
     return JSONResponse(status_code=status_code, content=body.model_dump())
 
 
+_INFERRED_TERM_FIELDS = (
+    "maturity_date",
+    "first_coupon_date",
+    "amortization_schedule",
+    "step_up_schedule",
+    "ex_coupon_days",
+    "coupon_rate",
+    "face_value",
+)
+
+
+def _clean_msg(msg: object) -> str:
+    """Sanitize a validation/domain message without internal traces."""
+    text = " ".join(str(msg).split())
+    if text.startswith("Value error, "):
+        text = text[len("Value error, ") :]
+    return text[:500]
+
+
+def _format_error_field(loc: tuple[object, ...] | list[object], msg: str) -> str:
+    """Format a user-facing dotted field path from Pydantic error loc + message."""
+    parts = [str(part) for part in loc if str(part) != "body"]
+    if not parts:
+        return "request"
+    if parts[-1] == "term_sheet":
+        for candidate in _INFERRED_TERM_FIELDS:
+            if candidate in msg:
+                parts.append(candidate)
+                break
+    return ".".join(parts)
+
+
+def _format_pydantic_details(errors: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Convert Pydantic error dictionaries into sanitized API error details."""
+    cleaned: list[dict[str, object]] = []
+    for err in errors:
+        raw_loc = err.get("loc", ())
+        loc_list = list(raw_loc) if isinstance(raw_loc, (list, tuple)) else []
+        msg = _clean_msg(err.get("msg", ""))
+        cleaned.append(
+            {
+                "loc": loc_list,
+                "field": _format_error_field(loc_list, msg),
+                "msg": msg,
+                "type": str(err.get("type", "")),
+            }
+        )
+    return cleaned
+
+
+def _infer_domain_field(msg: str) -> str:
+    """Infer primary request field path for a domain ValueError."""
+    lower = msg.lower()
+    if "settlement_date" in lower or "maturity_date" in lower or "issue_date" in lower:
+        return "settlement_date"
+    if "day_count" in lower or "day count" in lower:
+        return "term_sheet.day_count"
+    if "calendar" in lower:
+        return "term_sheet.calendar"
+    if "business_day_convention" in lower or "business-day" in lower:
+        return "term_sheet.business_day_convention"
+    if "compounding" in lower:
+        return "compounding_frequency"
+    if "yield" in lower or "ytm" in lower:
+        return "ytm"
+    return "row"
+
+
+def _extract_row_id(raw_item: object) -> str | None:
+    """Extract optional row identifier safely from raw batch element."""
+    if isinstance(raw_item, dict):
+        raw_id = raw_item.get("id")
+        if raw_id is not None and not isinstance(raw_id, (dict, list)):
+            text = str(raw_id).strip()
+            return text[:128] if text else None
+    return None
+
+
 def _register_exception_handlers(app: FastAPI) -> None:
     """Attach structured exception handlers to the FastAPI app."""
 
@@ -62,14 +144,7 @@ def _register_exception_handlers(app: FastAPI) -> None:
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
         del request
-        cleaned = [
-            {
-                "loc": list(err.get("loc", ())),
-                "msg": str(err.get("msg", "")),
-                "type": str(err.get("type", "")),
-            }
-            for err in exc.errors()
-        ]
+        cleaned = _format_pydantic_details(list(exc.errors()))
         return _error_json(422, "validation_error", "Request validation failed.", cleaned)
 
     @app.exception_handler(ConvergenceError)
@@ -180,24 +255,105 @@ def _handle_yield(req: YieldRequest) -> YieldResponse:
     )
 
 
+def _price_valid_batch_rows(
+    valid_entries: list[tuple[int, BatchItem]],
+) -> tuple[list[BatchResultItem], list[BatchRowError]]:
+    """Run fast vectorized pricing on valid rows, isolating per-row domain errors if any."""
+    if not valid_entries:
+        return [], []
+    sheets = [item.term_sheet for _, item in valid_entries]
+    dates = [item.settlement_date for _, item in valid_entries]
+    ytms = [item.ytm for _, item in valid_entries]
+    freqs = [item.compounding_frequency for _, item in valid_entries]
+    try:
+        res = price_batch_from_yield(sheets, dates, ytms, compounding_frequencies=freqs)
+        results = [
+            BatchResultItem(
+                index=row_idx,
+                id=item.id,
+                clean_price=float(res.clean_price[k]),
+                dirty_price=float(res.dirty_price[k]),
+                accrued_interest=float(res.accrued_interest[k]),
+                clean_pct=float(res.clean_pct[k]),
+                dirty_pct=float(res.dirty_pct[k]),
+            )
+            for k, (row_idx, item) in enumerate(valid_entries)
+        ]
+        return results, []
+    except ValueError:
+        results = []
+        row_errors: list[BatchRowError] = []
+        for row_idx, item in valid_entries:
+            try:
+                single = price_batch_from_yield(
+                    [item.term_sheet],
+                    [item.settlement_date],
+                    [item.ytm],
+                    compounding_frequencies=[item.compounding_frequency],
+                )
+            except ValueError as exc:
+                msg = _clean_msg(exc)
+                row_errors.append(
+                    BatchRowError(
+                        index=row_idx,
+                        id=item.id,
+                        error=BatchRowErrorDetail(
+                            code="invalid_input",
+                            field=_infer_domain_field(msg),
+                            message=msg,
+                        ),
+                    )
+                )
+            else:
+                results.append(
+                    BatchResultItem(
+                        index=row_idx,
+                        id=item.id,
+                        clean_price=float(single.clean_price[0]),
+                        dirty_price=float(single.dirty_price[0]),
+                        accrued_interest=float(single.accrued_interest[0]),
+                        clean_pct=float(single.clean_pct[0]),
+                        dirty_pct=float(single.dirty_pct[0]),
+                    )
+                )
+        return results, row_errors
+
+
 def _handle_batch(req: BatchRequest) -> BatchResponse:
-    """Price a batch of bonds via the vectorized NumPy fast engine."""
-    sheets = [item.term_sheet for item in req.items]
-    dates = [item.settlement_date for item in req.items]
-    ytms = [item.ytm for item in req.items]
-    freqs = [item.compounding_frequency for item in req.items]
-    res = price_batch_from_yield(sheets, dates, ytms, compounding_frequencies=freqs)
-    out = [
-        BatchResultItem(
-            clean_price=float(res.clean_price[i]),
-            dirty_price=float(res.dirty_price[i]),
-            accrued_interest=float(res.accrued_interest[i]),
-            clean_pct=float(res.clean_pct[i]),
-            dirty_pct=float(res.dirty_pct[i]),
-        )
-        for i in range(len(req.items))
-    ]
-    return BatchResponse(count=len(out), results=out)
+    """Validate and price a batch of bonds, reporting invalid rows per item."""
+    valid_entries: list[tuple[int, BatchItem]] = []
+    errors: list[BatchRowError] = []
+    for row_idx, raw_item in enumerate(req.items):
+        row_id = _extract_row_id(raw_item)
+        try:
+            item = BatchItem.model_validate(raw_item)
+        except ValidationError as exc:
+            details = _format_pydantic_details(list(exc.errors()))
+            first = details[0]
+            errors.append(
+                BatchRowError(
+                    index=row_idx,
+                    id=row_id,
+                    error=BatchRowErrorDetail(
+                        code="validation_error",
+                        field=str(first["field"]),
+                        message=str(first["msg"]),
+                        details=details,
+                    ),
+                )
+            )
+        else:
+            valid_entries.append((row_idx, item))
+
+    results, domain_errors = _price_valid_batch_rows(valid_entries)
+    errors.extend(domain_errors)
+    errors.sort(key=lambda entry: entry.index)
+    return BatchResponse(
+        count=len(results),
+        error_count=len(errors),
+        results=results,
+        errors=errors,
+    )
 
 
 def _handle_schedule(req: ScheduleRequest) -> ScheduleResponse:
