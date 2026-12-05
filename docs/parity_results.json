@@ -1,0 +1,63 @@
+{
+  "fast_vs_reference_100k": {
+    "accrued_error_per_100_face": {
+      "max": 1.4210854715202004e-14,
+      "p99_9": 7.105427357601002e-15
+    },
+    "clean_error_per_100_face": {
+      "max": 2.2168933355715126e-12,
+      "p99_9": 8.242295734817162e-13
+    },
+    "dirty_error_per_100_face": {
+      "max": 2.2168933355715126e-12,
+      "p99_9": 8.526512829121202e-13
+    },
+    "n_bonds": 100000,
+    "n_distinct_term_sheets": 2500,
+    "seed": 20261204,
+    "unit": "absolute_error_per_100_face",
+    "yield_range": [
+      -0.15,
+      0.5
+    ],
+    "yields_per_term_sheet": 40
+  },
+  "quantlib_vs_reference": {
+    "available": true,
+    "conventions_compared": {
+      "business_day_conventions": [
+        "unadjusted"
+      ],
+      "calendar": "weekend",
+      "compounding": "CompoundedThenSimple (fixed); Compounded/Semiannual (zero)",
+      "excluded_conventions_note": "Excludes fixed-coupon ACT/360, ACT/365F, ACT/ACT ISDA and rolled BDCs (following/modified_following/preceding) where QuantLib discounts from adjusted payment dates rather than unadjusted street-convention period indices.",
+      "features": [
+        "fixed_bullet",
+        "final_partial_period",
+        "eom_short_stub",
+        "ex_coupon",
+        "zero_coupon"
+      ],
+      "fixed_coupon_day_counts": [
+        "30/360 US",
+        "30E/360",
+        "ACT/ACT ICMA"
+      ],
+      "frequencies": [
+        0,
+        1,
+        2,
+        4,
+        12
+      ],
+      "zero_coupon_day_counts": [
+        "ACT/365F"
+      ]
+    },
+    "max_abs_clean_diff_per_100_face": 4.263256414560601e-13,
+    "max_abs_dirty_diff_per_100_face": 4.263256414560601e-13,
+    "n_cases": 42,
+    "quantlib_version": "1.44",
+    "unit": "absolute_difference_per_100_face"
+  }
+}
