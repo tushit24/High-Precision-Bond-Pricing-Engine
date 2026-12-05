@@ -1,46 +1,43 @@
-# BondForge — Yubi Engineering Campus Challenge (Problem 1)
+**Problem 1 - High-Precision Bond Pricing Engine**
 
 - **Candidate:** `[YOUR_NAME]`
 - **College | Roll:** `[COLLEGE_NAME] | [ROLL_NUMBER]`
-- **Repository:** https://github.com/tushit24/High-Precision-Bond-Pricing-Engine
+- **Repository:** https://github.com/tushit24/High-Precision-Bond-Pricing-Engine.git
 - **Commit:** `<FINAL_FREEZE_COMMIT_HASH>`
 
 ---
 
 ## 1. Problem Definition
 
-Fixed-income pricing engines must balance two conflicting demands: audit-grade decimal exactness across contractual conventions (stubs, end-of-month rolling, leap years, holiday calendars, ex-coupon periods, step-ups, amortization) and high throughput for portfolio-wide yield-curve repricing. Floating-point shortcuts drift from contractual amounts, while pure decimal loops bottleneck under batch loads.
+Fixed-income pricing must reconcile audit-grade `Decimal` exactness across contractual conventions (stubs, end-of-month, holidays, ex-coupon, step-ups, amortization) with high-throughput portfolio repricing. Moreover, the brief's "price elasticity of demand" is ambiguous, so we implement both analytic price-yield elasticity and empirical demand elasticity.
 
 ## 2. Solution Approach
 
-BondForge resolves this via a dual-engine architecture driven strictly by an immutable Pydantic `TermSheet` and pluggable convention registries (no hardcoded lookup tables):
+BondForge pairs an exact reference engine with a vectorized fast engine behind an immutable Pydantic `TermSheet` and pluggable registries (zero hardcoded lookups):
 
 - **Reference Engine (`decimal.Decimal`, `prec=34`, `ROUND_HALF_EVEN`)**: Authoritative truth for cash-flow schedules, street-convention pricing, bracketed root-finding, and analytical risk.
-- **Fast Engine (Vectorized NumPy `float64`)**: Consumes identical quantized schedules via per-`TermSheet` LRU caches and 50k-row chunked dense matrices, preserving parity within `1e-9` at high throughput.
+- **Fast Engine (NumPy `float64`)**: Consumes identical cached schedules in 50k-row chunks for `1e-9` parity at batch scale.
 
-**Use Case:** An Indian corporate/G-Sec desk prices an amortizing step-up bond on the RBI holiday calendar, solves YTM from clean quotes, inspects yield-curve sensitivity, and stress-tests 100k–1M scenarios via `POST /batch` or `python -m bondforge`.
+**Use Case:** A desk prices an amortizing step-up bond on the sample `INDIA` holiday calendar (JSON, user-extensible), solves YTM, and stress-tests 1M yield scenarios via `POST /batch` or `python -m bondforge`.
 
 ## 3. UI Design
 
-An offline single-page dashboard served at `/` (HTML5, CSS, vanilla JS, zero CDN) pairs a validated term-sheet form with live FastAPI calls:
-- **Valuation & Risk Cards**: Clean/dirty price, accrued interest, clean % par, YTM, Macaulay/modified duration, convexity, DV01, and price-yield elasticity.
-- **Cash-Flow Table**: Accrual bounds, adjusted payment dates, coupon rates, coupon/principal flows, outstanding balance, and stub flags.
-- **Price-vs-Yield Canvas & Batch Upload**: `<canvas>` curve over 31 `/batch` yield points around active YTM, plus JSON/CSV batch upload.
+An offline single-page dashboard at `/` (HTML5, CSS, vanilla JS, zero CDN) exposes a validated `TermSheet` form backed by FastAPI. It renders valuation/risk cards, a full cash-flow table, a 31-point HTML5 `<canvas>` price-yield curve via `/batch`, and JSON/CSV batch upload.
 
 ## 4. System Architecture and Formulation
 
-1. **Schedule & Conventions**: Registered day-counts (`ACT/360`, `ACT/365F`, `30/360 US`, `30E/360`, `ACT/ACT ISDA`, `ACT/ACT ICMA`), business-day rolls (`Following`, `Modified Following`, `Preceding`, `Unadjusted`), and JSON calendars (`INDIA`). Non-final amortization quantizes to `PRINCIPAL_QUANTUM = Decimal("1e-10")` (`ROUND_HALF_EVEN`), with a final remainder plug `face_value - sum(previous)` guaranteeing exact principal conservation.
-2. **Street-Convention Pricing**: $\text{Dirty} = \sum_i \text{CF}_i / (1 + y/f)^{w + i}$, with simple discounting $\text{CF}_0 / (1 + w \cdot y/f)$ in the final partial period; ex-coupon settlements drop the next coupon and apply negative accrued interest.
-3. **Solvers & Curves**: Bracketed Newton-bisection (`tol=1e-12`, explicit `ConvergenceError`) for YTM and Z-spread over `ZeroCurve` (`linear_zero`, `log_linear_df`).
-4. **Risk & Elasticity**: Analytical duration, convexity, DV01, price-yield elasticity ($-D_{\text{Mod}} \cdot y$), plus Huber-IRLS log-log demand elasticity with seeded 95% bootstrap CI, $R^2$, and constrained revenue maximization.
+1. **Schedule & Conventions**: Pluggable six day-counts, four business-day conventions, and JSON holiday calendars. Backward schedules quantize non-final amortization to `PRINCIPAL_QUANTUM = Decimal("1e-10")` with a remainder plug `face_value - sum(previous)` for exact principal conservation.
+2. **Street-Convention Pricing**: $\text{Dirty} = \sum_i \text{CF}_i / (1 + y/f)^{w + i}$, switching to simple discounting $\text{CF}_0 / (1 + w \cdot y/f)$ in the final partial period; ex-coupon drops the next coupon with negative accrued.
+3. **Solvers & Curves**: Bracketed Newton-bisection (`tol=1e-12`, explicit `ConvergenceError`) combines Newton speed with guaranteed convergence for YTM and Z-spread over `ZeroCurve` (`linear_zero`, `log_linear_df`).
+4. **Risk & Elasticity**: (i) Analytical duration, convexity, DV01, and bump-tested price-yield elasticity ($-D_{\text{Mod}} \cdot y$); (ii) log-log `(price, quantity)` demand regression using Huber-IRLS (robust to outlier orders), seeded 95% bootstrap CI, $R^2$, and revenue optimization.
 
 ## 5. Invariants, Concurrency, and Edge Conditions
 
-Every commit runs `ruff` and 165 `pytest` tests verifying: exact principal conservation (`== face_value`), `dirty == clean + accrued`, par = `100`, strict yield monotonicity, pull-to-par, `price -> yield -> price` round-trip (`<= 1e-8`), analytical-vs-bump risk checks, 100k fast-vs-reference parity (`< 1e-9`), `QuantLib` cross-checks (`<= 1e-6`), and byte-identical JSON across `PYTHONHASHSEED` subprocesses and batch shuffles. Adversarial suites cover Feb-29/EOM, 1-day-to-maturity, 50-year monthly bonds, negative/100% yields, holiday settlement, maturity-day/after-maturity handling, and sanitized 4xx/5xx API errors. Frozen `TermSheet` instances and thread-local `localcontext(BONDFORGE_CONTEXT)` ensure thread safety.
+The suite (167 tests on dev host; 132 passed, 2 module skips for `QuantLib` and `httpx` in the slim container) runs under `ruff` and `pytest`. Invariants verify principal conservation, `dirty == clean + accrued`, par = `100`, yield monotonicity, pull-to-par, `price -> yield -> price` round-trip (`<= 1e-8`), bump-checked risk, `100k` fast parity, and byte-identical JSON across processes and batch shuffles. Adversarial cases test Feb-29/EOM, 1-day maturity, 50y monthly bonds, negative/100% yields, holiday/maturity settlement, and masked API errors. Thread safety uses frozen `TermSheet`, thread-local `BONDFORGE_CONTEXT`, and `tests/invariants/test_concurrency.py` (12-thread `ThreadPoolExecutor` verifying bit-exact `Decimal` output and LRU cache contention).
 
 ## 6. Empirical Benchmarks
 
-From `docs/benchmarks.json` (`seed=20261204`, Python 3.13.13, NumPy 2.3.0, AMD64 12-core):
+From `docs/benchmarks.json` (`seed=20261204`, host `Windows-11`, Python `3.13.13`, NumPy `2.3.0`, 12 cores):
 
 |Workload|Metric|Result|
 |---|---|---|
@@ -48,12 +45,11 @@ From `docs/benchmarks.json` (`seed=20261204`, Python 3.13.13, NumPy 2.3.0, AMD64
 |Single (`fast_cached_batch1`)|p50/p95/p99|`68.80 / 117.83 / 149.01 us`|
 |Single (`fast_prepared_reprice`)|p50/p95/p99|`38.40 / 46.41 / 67.82 us`|
 |Batch `1,000`|Warm E2E / Reprice|`201,649.5 / 743,826.2 bonds/s` (`282.6x / 1042.3x` vs Ref)|
-|Batch `100,000`|Warm E2E / Reprice / Mem|`204,759.6 / 701,008.6 bonds/s / 172.99 MB`|
 |Batch `1,000,000`|Warm E2E / Reprice / Mem|`204,639.8 / 726,946.5 bonds/s / 221.07 MB`|
 
 ## 7. Trade-offs and Scalability
 
-Chunked NumPy vectorization keeps `1M` repricing at `1.375617 s` (`221.07 MB` peak). At **10x scale**, the **exact bottleneck is schedule generation in Python** (cold `1M` E2E takes `10.749541 s` vs `1.375617 s` reprice due to Python date/calendar loops and `Decimal` schedules). **Remediation:** move schedule/day-count kernels to **Numba or Rust**, share the **schedule cache in Redis** across stateless API nodes, and route partitioned batches to **sharded workers**.
+Vectorized chunked discounting keeps `1M` repricing at `1.375617 s`. At **10x scale**, the **exact bottleneck is schedule generation in Python** (cold `1M` E2E takes `10.749541 s` vs `1.375617 s` reprice). **Remediation:** move schedule/day-count kernels to **Numba or Rust**, share the **schedule cache in Redis**, and dispatch chunks across **sharded workers**.
 
 ## 8. AI Assistance Audit Log
 
