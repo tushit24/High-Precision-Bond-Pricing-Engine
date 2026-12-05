@@ -1,0 +1,166 @@
+{
+  "items": [
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.10",
+        "frequency": 2,
+        "day_count": "30/360 US",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2030-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-01-15",
+      "ytm": 0.08
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.10",
+        "frequency": 2,
+        "day_count": "30/360 US",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2030-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-01-15",
+      "ytm": 0.10
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0",
+        "frequency": 0,
+        "day_count": "30/360 US",
+        "issue_date": "2025-01-15",
+        "maturity_date": "2028-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-01-15",
+      "ytm": 0.06,
+      "compounding_frequency": 1
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.08",
+        "frequency": 1,
+        "day_count": "30/360 US",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2029-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-01-15",
+      "ytm": 0.08
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.08",
+        "frequency": 2,
+        "day_count": "30/360 US",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2029-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2024-03-16",
+      "ytm": 0.08
+    },
+    {
+      "term_sheet": {
+        "face_value": "1000",
+        "coupon_rate": "0.06",
+        "frequency": 2,
+        "day_count": "ACT/ACT ICMA",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2028-07-15",
+        "business_day_convention": "modified_following",
+        "calendar": "INDIA",
+        "eom": false,
+        "amortization_schedule": [
+          ["2026-07-15", "0.25"],
+          ["2027-07-15", "0.25"],
+          ["2028-07-15", "0.50"]
+        ],
+        "step_up_schedule": [
+          ["2026-01-15", "0.075"]
+        ],
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-04-15",
+      "ytm": 0.07
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.055",
+        "frequency": 2,
+        "day_count": "ACT/ACT ISDA",
+        "issue_date": "2024-02-29",
+        "maturity_date": "2028-02-29",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": true,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-04-15",
+      "ytm": 0.05
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.04",
+        "frequency": 2,
+        "day_count": "ACT/ACT ICMA",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2029-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2025-04-15",
+      "ytm": -0.015
+    },
+    {
+      "term_sheet": {
+        "face_value": "100",
+        "coupon_rate": "0.06",
+        "frequency": 2,
+        "day_count": "ACT/365F",
+        "issue_date": "2024-01-15",
+        "maturity_date": "2026-01-15",
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "eom": false,
+        "ex_coupon_days": 0,
+        "settlement_lag_days": 0
+      },
+      "settlement_date": "2026-01-14",
+      "ytm": 0.05
+    }
+  ]
+}
