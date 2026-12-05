@@ -180,11 +180,12 @@ def _load_sample_portfolio() -> list[tuple[str, TermSheet, date, Decimal]]:
     """Load sample portfolio from data/sample_portfolio.json."""
     sample_path = Path(__file__).resolve().parents[3] / "data" / "sample_portfolio.json"
     raw = json.loads(sample_path.read_text(encoding="utf-8"))
+    entries = raw["items"] if isinstance(raw, dict) and "items" in raw else raw
     items: list[tuple[str, TermSheet, date, Decimal]] = []
-    for entry in raw:
+    for entry in entries:
         items.append(
             (
-                str(entry["name"]),
+                str(entry.get("id") or entry["name"]),
                 TermSheet.model_validate(entry["term_sheet"]),
                 date.fromisoformat(str(entry["settlement_date"])),
                 Decimal(str(entry["ytm"])),
