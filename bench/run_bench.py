@@ -41,14 +41,48 @@ def _collect_environment() -> dict[str, object]:
             if line.lower().startswith("model name"):
                 cpu_name = line.split(":", 1)[1].strip()
                 break
+    execution_target = "container" if Path("/.dockerenv").exists() else "host"
     return {
         "cpu": cpu_name,
         "cpu_count": os.cpu_count() or 1,
+        "execution_target": execution_target,
+        "harness_threads": 1,
         "machine": platform.machine(),
         "os": platform.platform(),
         "python_version": sys.version.split()[0],
         "numpy_version": np.__version__,
         "seed": _SEED,
+    }
+
+
+def _collect_data_assumptions(n_single: int) -> dict[str, object]:
+    """Document deterministic generator ranges and benchmark phase definitions."""
+    return {
+        "batch_template_pool_size": 100,
+        "batch_yield_range": [0.02, 0.0999],
+        "business_day_convention": "unadjusted",
+        "calendar": "weekend",
+        "chunk_size": 50000,
+        "cold_e2e_definition": (
+            "clear_fast_caches() + price_batch_from_yield(sheets, settles, ytms) "
+            "including schedule generation"
+        ),
+        "coupon_rate_range": [0.04, 0.09],
+        "day_counts": ["ACT/ACT ICMA", "30/360 US", "ACT/365F", "ACT/360", "30E/360"],
+        "face_value": "1000",
+        "frequencies": [1, 2, 4, 12],
+        "issue_date_window": ["2024-01-15", "2024-04-13"],
+        "maturity_years_range": [2, 9],
+        "ref_definition": "Sequential Decimal price_from_yield over the identical 1,000-bond batch",
+        "reprice_definition": "PreparedBatch.price(ytms_chunk) across pre-encoded 50k NumPy chunks",
+        "settlement_offset_days_range": [90, 269],
+        "single_bond_samples": n_single,
+        "single_bond_template_pool_size": 64,
+        "single_bond_yield_range": [0.01, 0.12],
+        "warm_e2e_definition": (
+            "price_batch_from_yield(sheets, settles, ytms) with warm LRU caches "
+            "(includes PreparedBatch matrix packing)"
+        ),
     }
 
 
@@ -194,11 +228,19 @@ def _format_markdown(report: dict[str, object]) -> str:
         "# BondForge Benchmark Results",
         "",
         "## Environment",
+        f"- **Execution Target**: {env.get('execution_target', 'host')}",
         f"- **OS**: {env['os']}",
         f"- **CPU**: {env['cpu']} ({env['cpu_count']} cores, {env['machine']})",
+        f"- **Harness Threads**: {env.get('harness_threads', 1)}",
         f"- **Python**: {env['python_version']}",
         f"- **NumPy**: {env['numpy_version']}",
         f"- **Seed**: {env['seed']}",
+        "",
+        "## Generator & Metric Assumptions",
+        "- **Templates**: 100 distinct term sheets cycled across batch sizes (64 for single-bond)",
+        "- **Parameter Ranges**: `face_value=1000`, `coupon_rate` in `[0.04, 0.09]`, "
+        "`frequencies` in `{1, 2, 4, 12}`, 5 day counts (excl. ISDA), `maturity` 2-9 years",
+        "- **Yield Ranges**: `[0.01, 0.12]` (single-bond); `[0.02, 0.0999]` (batch)",
         "",
         "## Single-Bond Latency (microseconds)",
         "",
@@ -243,6 +285,7 @@ def run_benchmark_suite(mode: str = "full", write_docs: bool = True) -> dict[str
     report: dict[str, object] = {
         "mode": mode,
         "environment": _collect_environment(),
+        "data_assumptions": _collect_data_assumptions(n_single),
         "single_bond_latency": _bench_single_latency(n_single),
         "batch_throughput": [
             _bench_batch_size(sz, sheets_pool, settles_pool, measure_ref=(sz == 1_000))
