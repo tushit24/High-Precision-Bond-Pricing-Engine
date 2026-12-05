@@ -95,7 +95,7 @@ curl -s -X POST http://127.0.0.1:8000/elasticity \
 ## Repository Layout
 
 - `src/bondforge/models.py` — immutable Pydantic `TermSheet` with cross-field validation
-- `src/bondforge/conventions/` — pluggable day counts, business-day rules, JSON holiday calendars (`data/calendars/india.json`)
+- `src/bondforge/conventions/` — pluggable day counts, business-day rules, sample INDIA holiday calendar (JSON, user-extensible: `data/calendars/india.json`)
 - `src/bondforge/schedule/` — backward schedule generator (`PRINCIPAL_QUANTUM = 1e-10`), accrued interest, ex-coupon
 - `src/bondforge/reference/` & `src/bondforge/curve/` — `Decimal(34)` street-convention pricer & `ZeroCurve`
 - `src/bondforge/fast/` — schedule-cached, chunked vectorized NumPy `float64` engine

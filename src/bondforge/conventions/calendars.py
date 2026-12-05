@@ -98,7 +98,7 @@ def _register_builtin_calendars() -> None:
     india_path = Path(__file__).resolve().parents[3] / "data" / "calendars" / "india.json"
     if india_path.is_file():
         india_cal = load_calendar_from_json(india_path)
-        register_calendar(india_cal, aliases=("IN", "IN MUMBAI", "RBI"))
+        register_calendar(india_cal, aliases=("IN", "IN MUMBAI"))
 
 
 _register_builtin_calendars()

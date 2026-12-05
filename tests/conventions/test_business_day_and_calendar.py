@@ -31,7 +31,7 @@ def test_weekend_calendar_and_business_day_conventions() -> None:
 
 
 def test_india_sample_calendar_and_business_day_shift() -> None:
-    """Shipped India JSON calendar marks RBI/national holidays and skips them."""
+    """Shipped sample INDIA holiday calendar (JSON, user-extensible) skips configured holidays."""
     india = get_calendar("INDIA")
     assert not india.is_business_day(date(2025, 8, 15))  # Independence Day (Friday)
     assert not india.is_business_day(date(2025, 10, 2))  # Gandhi Jayanti (Thursday)
